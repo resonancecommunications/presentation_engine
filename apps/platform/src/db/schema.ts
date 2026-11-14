@@ -1,16 +1,19 @@
 import {
+  bigint,
   boolean,
   index,
   integer,
   jsonb,
   pgEnum,
+  primaryKey,
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { EVENT_STATUSES, ITEM_STATUSES, USER_ROLES } from "@resonance/shared";
+import { EVENT_STATUSES, FILE_CATEGORIES, ITEM_STATUSES, SYNC_STATUSES, USER_ROLES } from "@resonance/shared";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -19,6 +22,8 @@ const updatedAt = () => ts("updated_at").notNull().defaultNow();
 export const userRole = pgEnum("user_role", USER_ROLES);
 export const eventStatus = pgEnum("event_status", EVENT_STATUSES);
 export const itemStatus = pgEnum("item_status", ITEM_STATUSES);
+export const fileCategory = pgEnum("file_category", FILE_CATEGORIES);
+export const syncStatus = pgEnum("sync_status", SYNC_STATUSES);
 
 export const users = pgTable(
   "users",
@@ -113,7 +118,99 @@ export const eventActivity = pgTable(
   (t) => [index("event_activity_event_idx").on(t.eventId, t.createdAt)],
 );
 
+/**
+ * A logical event file. Content lives in file_versions; program items link to
+ * the logical file so a re-upload propagates everywhere.
+ */
+export const eventFiles = pgTable(
+  "event_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    displayName: text("display_name").notNull(),
+    category: fileCategory("category").notNull(),
+    currentVersion: integer("current_version").notNull().default(1),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("event_files_event_idx").on(t.eventId)],
+);
+
+export const fileVersions = pgTable(
+  "file_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => eventFiles.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    originalName: text("original_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    /** Key in the file storage backend. */
+    storageKey: text("storage_key").notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    uploadedAt: ts("uploaded_at").notNull().defaultNow(),
+  },
+  (t) => [unique("file_versions_file_version_unique").on(t.fileId, t.version)],
+);
+
+export const programItemFiles = pgTable(
+  "program_item_files",
+  {
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => programItems.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => eventFiles.id, { onDelete: "cascade" }),
+    displayOrder: integer("display_order").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.fileId] }), index("program_item_files_file_idx").on(t.fileId)],
+);
+
+/** Registered presentation computers. Authenticate with a bearer token (only its hash is stored). */
+export const devices = pgTable(
+  "devices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    lastSeenAt: ts("last_seen_at"),
+    lastIp: text("last_ip"),
+    revokedAt: ts("revoked_at"),
+  },
+  (t) => [uniqueIndex("devices_token_hash_unique").on(t.tokenHash)],
+);
+
+/** Latest reported local state of each file on each device. */
+export const deviceFileStatus = pgTable(
+  "device_file_status",
+  {
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => devices.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => eventFiles.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    status: syncStatus("status").notNull(),
+    error: text("error"),
+    reportedAt: ts("reported_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.deviceId, t.fileId] })],
+);
+
 export type User = typeof users.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type ProgramItem = typeof programItems.$inferSelect;
 export type EventActivity = typeof eventActivity.$inferSelect;
+export type EventFile = typeof eventFiles.$inferSelect;
+export type FileVersion = typeof fileVersions.$inferSelect;
+export type Device = typeof devices.$inferSelect;

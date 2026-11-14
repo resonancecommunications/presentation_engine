@@ -10,8 +10,9 @@ import {
 } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDate, fmtDateTime, fmtDelta, fmtTime, toLocalInput } from "@/lib/format";
-import type { ActivityRow, EventRow, Workspace } from "@/lib/types";
+import type { ActivityRow, DeviceRow, EventRow, Workspace } from "@/lib/types";
 import { ProgramList } from "@/components/workspace/ProgramList";
+import { FilesPanel } from "@/components/workspace/FilesPanel";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 
 /** Server refresh interval (keeps multiple devices consistent until live push exists). */
@@ -19,7 +20,7 @@ const POLL_MS = 10_000;
 /** Local clock tick for delay calculations. */
 const TICK_MS = 15_000;
 
-type Tab = "program" | "details" | "activity";
+type Tab = "program" | "files" | "details" | "activity";
 
 const TRANSITION_LABELS: Partial<Record<`${EventStatus}>${EventStatus}`, string>> = {
   "draft>in_preparation": "Start preparation",
@@ -39,7 +40,12 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("program");
   const [now, setNow] = useState(() => Date.now());
+  const [devices, setDevices] = useState<DeviceRow[]>([]);
   const clockOffset = useRef(0);
+
+  useEffect(() => {
+    api<{ devices: DeviceRow[] }>("/api/devices").then((r) => setDevices(r.devices)).catch(() => {});
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -93,9 +99,15 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
       <LiveSummary ws={ws} timeline={timeline} />
 
       <div className="tabs" role="tablist">
-        {(["program", "details", "activity"] as const).map((t) => (
+        {(["program", "files", "details", "activity"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
-            {t === "program" ? `Program (${items.length})` : t === "details" ? "Details" : "Activity"}
+            {t === "program"
+              ? `Program (${items.length})`
+              : t === "files"
+                ? `Files (${ws.files.length})`
+                : t === "details"
+                  ? "Details"
+                  : "Activity"}
           </button>
         ))}
       </div>
@@ -104,9 +116,21 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
         <ProgramList
           eventId={event.id}
           items={items}
+          files={ws.files}
           timeline={timeline}
           readOnly={readOnly}
           defaultStart={toLocalInput(event.startsAt)}
+          onChanged={load}
+          onError={setError}
+        />
+      )}
+      {tab === "files" && (
+        <FilesPanel
+          eventId={event.id}
+          files={ws.files}
+          items={items}
+          devices={devices}
+          readOnly={readOnly}
           onChanged={load}
           onError={setError}
         />
@@ -264,6 +288,11 @@ const ACTION_LABELS: Record<string, string> = {
   "item.deleted": "Item deleted",
   "item.reordered": "Program reordered",
   "item.status_changed": "Item status",
+  "item.files_changed": "Item files changed",
+  "file.uploaded": "File uploaded",
+  "file.version_uploaded": "New file version",
+  "file.renamed": "File renamed",
+  "file.deleted": "File deleted",
 };
 
 function describe(a: ActivityRow): string {
@@ -272,6 +301,7 @@ function describe(a: ActivityRow): string {
   const title = typeof d.title === "string" ? ` “${d.title}”` : "";
   const change = d.from && d.to ? `: ${String(d.from)} → ${String(d.to)}` : "";
   const auto = d.automatic ? " (automatic)" : "";
+  if (a.action === "file.version_uploaded") return `${label}${title}: v${String(d.version)}`;
   return `${label}${a.action.startsWith("event.status") ? "" : title}${change}${auto}`;
 }
 

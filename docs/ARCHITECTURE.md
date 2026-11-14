@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | Central platform (events, schedules, users, API) | Phase 1 built | `apps/platform` |
 | Coordinator application (tablet UI) | Phase 1 built (online only) | `apps/platform/src/app` |
-| Presentation receiver | Not started (Phase 3) | will be `apps/receiver` |
+| File management (uploads, versions, manifest) | Phase 2 built | `apps/platform` |
+| Presentation receiver | File sync + offline verification built; viewer/LAN control Phase 3 | `apps/receiver` |
 | Shared domain package | Built | `packages/shared` |
 
 ```
@@ -101,7 +102,55 @@ moves for corrections (see `EVENT_STATUS_TRANSITIONS`). Archived events are
 read-only. Only drafts can be deleted; everything else is archived to keep
 historical records.
 
-## Data model (Phase 1)
+### ADR-8 File uploads are raw streamed bodies, not multipart
+The browser sends the `File` as the request body (`?filename=` in the query).
+The server writes it to a temp file while computing SHA-256 and enforcing the
+size limit (`MAX_UPLOAD_BYTES`, default 4 GiB), then validates the type and
+moves it into place inside the DB transaction. No multipart parser dependency,
+and memory stays flat: a 1 GB upload measured ~2 s on localhost with server
+RSS peaking at ~216 MB.
+
+Type validation = extension allow-list (`FILE_TYPES` in shared) **and**
+magic-byte check of the first 4 KB (e.g. a renamed `.exe` → 415).
+
+Downloads support single byte ranges (video seeking, resumable receiver
+downloads), use the SHA-256 as ETag, and are always served as attachments with
+`Content-Security-Policy: sandbox` so uploaded HTML/SVG cannot execute on the
+platform origin.
+
+### ADR-9 Logical files with immutable versions
+`event_files` is the logical file (name, category, current version);
+`file_versions` holds immutable content records (original name, MIME, size,
+SHA-256, storage key `events/<eventId>/<fileId>/v<n>`). Program items link to
+the logical file (`program_item_files`, ordered), so uploading a new version
+updates every item using it. A new version must be the same category, and an
+upload identical to the current version is rejected (409). Old versions remain
+downloadable. Storage is behind a `FileStorage` interface; only the local
+filesystem backend exists — cloud object-storage backup is still to do.
+
+### ADR-10 Devices and the event manifest
+Presentation computers authenticate with a device token (`Bearer rdev_…`,
+stored as SHA-256, revocable, shown once at registration by an admin). Device
+tokens are accepted only on receiver endpoints (manifest, file content, sync
+report); coordinator endpoints reject them.
+
+`GET /api/events/:id/manifest` lists the event, program items with their file
+ids, and the current version of every event file (size, SHA-256, required =
+assigned to an item). `revision` is a hash of files + program structure,
+excluding live statuses, so it only changes when re-sync is needed.
+
+### ADR-11 Receiver synchronisation
+`apps/receiver` is a standalone Node package (no dependency on the platform
+code, only on `packages/shared`). Sync: fetch manifest (if this fails nothing
+local changes) → for each file skip if size + checksum match (or untouched
+since the last verification) → otherwise download to `<file>.partial`,
+resume with `Range` after interruptions, verify SHA-256, rename into place →
+delete outdated receiver-managed files (never operator-placed files) → write
+`manifest.json` atomically → report per-file status to the platform. `verify`
+re-hashes everything offline and decides READY when every required file is
+present and intact. This is the base of the Phase 5 readiness check.
+
+## Data model
 
 - `users` — email (unique, lower-cased), name, scrypt hash, role, is_active
 - `sessions` — sha256(token), user, expiry, last seen
@@ -110,8 +159,13 @@ historical records.
 - `program_items` — event, title, description, planned_start, duration,
   status, actual_start/actual_end, remarks, display_order, version
 - `event_activity` — append-only history: who did what, when, with details
+- `event_files` — logical file per event: display name, category, current version
+- `file_versions` — immutable versions: original name, MIME, size, SHA-256, storage key
+- `program_item_files` — ordered item ↔ file assignments
+- `devices` — registered presentation computers (token hash, last seen, revoked)
+- `device_file_status` — latest reported state of each file on each device
 
-## REST API (Phase 1)
+## REST API
 
 All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 
@@ -129,4 +183,14 @@ All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 | PUT | `/api/events/:id/items/order` | full ordered id list |
 | PATCH / DELETE | `/api/events/:id/items/:itemId` | |
 | POST | `/api/events/:id/items/:itemId/status` | `{ status, completePrevious? }` |
+| GET / POST | `/api/events/:id/files` | POST body = raw file, `?filename=` |
+| GET / PATCH / DELETE | `/api/files/:fileId` | detail with versions · rename · delete |
+| POST | `/api/files/:fileId/versions` | new version (raw body, `?filename=`) |
+| GET | `/api/files/:fileId/content` | `?version=`; Range + ETag · user **or device** |
+| PUT | `/api/events/:id/items/:itemId/files` | ordered `{ fileIds }` |
+| GET | `/api/events/:id/manifest` | user **or device** |
+| GET / POST | `/api/devices` | list · register (admin, returns token once) |
+| PATCH | `/api/devices/:id` | `{ revoked: true }` (admin) |
+| GET | `/api/devices/me` | device only |
+| POST | `/api/devices/sync-report` | device only |
 | GET | `/api/health` | |

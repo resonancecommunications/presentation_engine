@@ -1,0 +1,167 @@
+import { z } from "zod";
+
+/**
+ * File vocabulary shared by the platform (upload validation, manifest),
+ * the coordinator app (accept lists, labels) and the receiver (local layout).
+ */
+
+export const FILE_CATEGORIES = ["presentation", "video", "image", "audio", "document", "web_content"] as const;
+export type FileCategory = (typeof FILE_CATEGORIES)[number];
+
+export const FILE_CATEGORY_LABELS: Record<FileCategory, string> = {
+  presentation: "Presentation",
+  video: "Video",
+  image: "Image",
+  audio: "Audio",
+  document: "Document",
+  web_content: "Web content",
+};
+
+/** Directory names inside Resonance/Events/<eventId>/ on the presentation computer. */
+export const CATEGORY_DIRS: Record<FileCategory, string> = {
+  presentation: "presentations",
+  video: "videos",
+  image: "images",
+  audio: "audio",
+  document: "documents",
+  web_content: "web_content",
+};
+
+/** Allowed extensions -> category and canonical MIME type. */
+export const FILE_TYPES: Record<string, { category: FileCategory; mime: string }> = {
+  pptx: { category: "presentation", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation" },
+  ppt: { category: "presentation", mime: "application/vnd.ms-powerpoint" },
+  ppsx: { category: "presentation", mime: "application/vnd.openxmlformats-officedocument.presentationml.slideshow" },
+  key: { category: "presentation", mime: "application/vnd.apple.keynote" },
+  odp: { category: "presentation", mime: "application/vnd.oasis.opendocument.presentation" },
+  mp4: { category: "video", mime: "video/mp4" },
+  m4v: { category: "video", mime: "video/x-m4v" },
+  mov: { category: "video", mime: "video/quicktime" },
+  webm: { category: "video", mime: "video/webm" },
+  mkv: { category: "video", mime: "video/x-matroska" },
+  jpg: { category: "image", mime: "image/jpeg" },
+  jpeg: { category: "image", mime: "image/jpeg" },
+  png: { category: "image", mime: "image/png" },
+  gif: { category: "image", mime: "image/gif" },
+  webp: { category: "image", mime: "image/webp" },
+  svg: { category: "image", mime: "image/svg+xml" },
+  mp3: { category: "audio", mime: "audio/mpeg" },
+  wav: { category: "audio", mime: "audio/wav" },
+  m4a: { category: "audio", mime: "audio/mp4" },
+  aac: { category: "audio", mime: "audio/aac" },
+  ogg: { category: "audio", mime: "audio/ogg" },
+  flac: { category: "audio", mime: "audio/flac" },
+  pdf: { category: "document", mime: "application/pdf" },
+  html: { category: "web_content", mime: "text/html" },
+  htm: { category: "web_content", mime: "text/html" },
+  zip: { category: "web_content", mime: "application/zip" },
+};
+
+export const ACCEPTED_EXTENSIONS = Object.keys(FILE_TYPES).map((e) => `.${e}`);
+
+export function extensionOf(filename: string): string {
+  const m = /\.([A-Za-z0-9]{1,10})$/.exec(filename);
+  return m ? m[1]!.toLowerCase() : "";
+}
+
+/** Strips path components and control characters; keeps the name readable. */
+export function sanitizeFilename(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "";
+  // eslint-disable-next-line no-control-regex
+  const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 255);
+  return cleaned.replace(/^\.+/, "") || "file";
+}
+
+/**
+ * Deterministic local filename on the presentation computer. Derived only from
+ * trusted fields (uuid, integer version, whitelisted extension) plus a slug of
+ * the original name, so a manifest can never cause path traversal.
+ */
+export function localFileName(fileId: string, version: number, originalName: string): string {
+  const ext = extensionOf(originalName);
+  const stem = originalName.replace(/\.[^.]*$/, "");
+  const slug =
+    stem
+      .normalize("NFKD")
+      .replace(/[^A-Za-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 60) || "file";
+  const safeExt = ext && FILE_TYPES[ext] ? `.${ext}` : "";
+  return `${fileId}_v${version}_${slug}${safeExt}`;
+}
+
+export function localRelativePath(f: { fileId: string; version: number; originalName: string; category: FileCategory }) {
+  return `${CATEGORY_DIRS[f.category]}/${localFileName(f.fileId, f.version, f.originalName)}`;
+}
+
+export const SYNC_STATUSES = ["synced", "downloading", "missing", "corrupted", "failed"] as const;
+export type SyncStatus = (typeof SYNC_STATUSES)[number];
+
+// ------------------------------------------------------------------ manifest
+
+export const MANIFEST_VERSION = 1;
+
+export const manifestFileSchema = z.object({
+  fileId: z.uuid(),
+  displayName: z.string(),
+  category: z.enum(FILE_CATEGORIES),
+  version: z.number().int().min(1),
+  originalName: z.string(),
+  mimeType: z.string(),
+  sizeBytes: z.number().int().min(0),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  /** True when at least one program item uses the file. */
+  required: z.boolean(),
+  downloadUrl: z.string(),
+});
+
+export const manifestItemSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  plannedStart: z.string(),
+  durationMinutes: z.number().int(),
+  displayOrder: z.number().int(),
+  status: z.string(),
+  fileIds: z.array(z.uuid()),
+});
+
+export const eventManifestSchema = z.object({
+  manifestVersion: z.literal(MANIFEST_VERSION),
+  /** Content hash of event+items+files; changes whenever anything relevant changes. */
+  revision: z.string(),
+  generatedAt: z.string(),
+  event: z.object({
+    id: z.uuid(),
+    title: z.string(),
+    venue: z.string().nullable(),
+    startsAt: z.string(),
+    endsAt: z.string(),
+    status: z.string(),
+  }),
+  items: z.array(manifestItemSchema),
+  files: z.array(manifestFileSchema),
+});
+
+export type ManifestFile = z.infer<typeof manifestFileSchema>;
+export type ManifestItem = z.infer<typeof manifestItemSchema>;
+export type EventManifest = z.infer<typeof eventManifestSchema>;
+
+export const syncReportSchema = z.object({
+  eventId: z.uuid(),
+  revision: z.string().max(128),
+  files: z
+    .array(
+      z.object({
+        fileId: z.uuid(),
+        version: z.number().int().min(1),
+        status: z.enum(SYNC_STATUSES),
+        error: z.string().max(500).nullable().optional(),
+      }),
+    )
+    .max(5000),
+});
+export type SyncReport = z.infer<typeof syncReportSchema>;
+
+export const deviceCreateSchema = z.object({ name: z.string().trim().min(1).max(120) });
+export const fileRenameSchema = z.object({ displayName: z.string().trim().min(1).max(255) });
+export const itemFilesSchema = z.object({ fileIds: z.array(z.uuid()).max(200) });

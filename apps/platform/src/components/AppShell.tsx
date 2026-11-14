@@ -40,6 +40,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav>
           {link("/events", "Events")}
           {me.role === "admin" && link("/admin/users", "Users")}
+          {me.role === "admin" && link("/admin/devices", "Devices")}
         </nav>
         <Link href="/account" className="who">{me.name}</Link>
         <button className="btn-ghost btn-sm" onClick={logout}>

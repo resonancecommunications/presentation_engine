@@ -1,0 +1,23 @@
+{
+  "name": "@resonance/receiver",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Resonance Presentation Receiver — runs on the presentation computer",
+  "bin": { "resonance-receiver": "./src/cli.ts" },
+  "scripts": {
+    "cli": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@resonance/shared": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "tsx": "^4",
+    "typescript": "5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

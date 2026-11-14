@@ -1,0 +1,108 @@
+import { createWriteStream } from "node:fs";
+import { Readable, Transform, type TransformCallback } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { eventManifestSchema, type EventManifest, type SyncReport } from "@resonance/shared";
+
+/** HTTP client for the central platform, authenticated as a registered device. */
+export class PlatformClient {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly token: string,
+  ) {}
+
+  private url(p: string): string {
+    return new URL(p, this.baseUrl.endsWith("/") ? this.baseUrl : this.baseUrl + "/").toString();
+  }
+
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    return { authorization: `Bearer ${this.token}`, ...extra };
+  }
+
+  private async fail(res: Response, what: string): Promise<never> {
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      const data = (await res.json()) as { error?: { message?: string } };
+      if (data.error?.message) message = data.error.message;
+    } catch {
+      /* not json */
+    }
+    throw new PlatformError(res.status, `${what}: ${message}`);
+  }
+
+  async whoAmI(): Promise<{ device: { id: string; name: string }; serverTime: string }> {
+    const res = await fetch(this.url("api/devices/me"), { headers: this.headers(), signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) await this.fail(res, "Device check failed");
+    return (await res.json()) as { device: { id: string; name: string }; serverTime: string };
+  }
+
+  async getManifest(eventId: string): Promise<EventManifest> {
+    const res = await fetch(this.url(`api/events/${encodeURIComponent(eventId)}/manifest`), {
+      headers: this.headers(),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) await this.fail(res, "Could not fetch event manifest");
+    return eventManifestSchema.parse(await res.json());
+  }
+
+  /**
+   * Downloads to `dest`. When `resumeFrom` > 0, requests the remaining bytes
+   * and appends; falls back to a full download if the server ignores the range.
+   * Returns the number of bytes written in this call.
+   */
+  async download(
+    downloadUrl: string,
+    dest: string,
+    resumeFrom: number,
+    onBytes?: (n: number) => void,
+  ): Promise<{ written: number; resumed: boolean }> {
+    const headers = this.headers(resumeFrom > 0 ? { range: `bytes=${resumeFrom}-` } : {});
+    const res = await fetch(this.url(downloadUrl.replace(/^\//, "")), { headers });
+    if (res.status === 416 && resumeFrom > 0) {
+      // Partial is already complete or larger than the file: start over.
+      return this.download(downloadUrl, dest, 0, onBytes);
+    }
+    if (!res.ok || !res.body) await this.fail(res, "Download failed");
+    const resumed = res.status === 206 && (res.headers.get("content-range") ?? "").startsWith(`bytes ${resumeFrom}-`);
+    let written = 0;
+    const counter = new TransformCounter((n) => {
+      written += n;
+      onBytes?.(n);
+    });
+    await pipeline(
+      Readable.fromWeb(res.body as import("node:stream/web").ReadableStream<Uint8Array>),
+      counter,
+      createWriteStream(dest, { flags: resumed ? "a" : "w" }),
+    );
+    return { written, resumed };
+  }
+
+  async reportSync(report: SyncReport): Promise<void> {
+    const res = await fetch(this.url("api/devices/sync-report"), {
+      method: "POST",
+      headers: this.headers({ "content-type": "application/json" }),
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) await this.fail(res, "Sync report failed");
+  }
+}
+
+export class PlatformError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+
+class TransformCounter extends Transform {
+  constructor(private readonly onChunk: (n: number) => void) {
+    super();
+  }
+  override _transform(chunk: Buffer, _enc: BufferEncoding, cb: TransformCallback) {
+    this.onChunk(chunk.length);
+    cb(null, chunk);
+  }
+}

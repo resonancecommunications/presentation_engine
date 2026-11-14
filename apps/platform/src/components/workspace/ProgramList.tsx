@@ -9,11 +9,13 @@ import {
 } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDelta, fmtDuration, fmtTime, fromLocalInput, toLocalInput } from "@/lib/format";
-import type { ItemRow } from "@/lib/types";
+import { FILE_CATEGORY_LABELS } from "@resonance/shared";
+import type { FileRow, ItemRow } from "@/lib/types";
 
 interface Props {
   eventId: string;
   items: ItemRow[];
+  files: FileRow[];
   timeline: TimelineSummary;
   readOnly: boolean;
   defaultStart: string;
@@ -21,7 +23,7 @@ interface Props {
   onError: (msg: string) => void;
 }
 
-export function ProgramList({ eventId, items, timeline, readOnly, defaultStart, onChanged, onError }: Props) {
+export function ProgramList({ eventId, items, files, timeline, readOnly, defaultStart, onChanged, onError }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const byId = new Map(timeline.items.map((t) => [t.id, t]));
 
@@ -62,6 +64,7 @@ export function ProgramList({ eventId, items, timeline, readOnly, defaultStart, 
           key={item.id}
           eventId={eventId}
           item={item}
+          files={files}
           t={byId.get(item.id)}
           isNext={timeline.nextItemId === item.id}
           busy={busyId === item.id}
@@ -82,6 +85,7 @@ export function ProgramList({ eventId, items, timeline, readOnly, defaultStart, 
 function ItemCard({
   eventId,
   item,
+  files,
   t,
   isNext,
   busy,
@@ -95,6 +99,7 @@ function ItemCard({
 }: {
   eventId: string;
   item: ItemRow;
+  files: FileRow[];
   t: TimelineItemResult | undefined;
   isNext: boolean;
   busy: boolean;
@@ -131,6 +136,18 @@ function ItemCard({
             {isNext && <span className="badge s-ready">Next</span>}
           </div>
           <TimingLine item={item} t={t} />
+          {item.fileIds.length > 0 && (
+            <div className="row" style={{ gap: 6 }}>
+              {item.fileIds.map((fid) => {
+                const f = files.find((x) => x.id === fid);
+                return f ? (
+                  <span key={fid} className="chip" title={`${FILE_CATEGORY_LABELS[f.category]} · v${f.currentVersion}`}>
+                    {f.displayName}
+                  </span>
+                ) : null;
+              })}
+            </div>
+          )}
           {item.description && <div className="small">{item.description}</div>}
           {item.remarks && <div className="small notice">Remarks: {item.remarks}</div>}
         </div>
@@ -157,6 +174,7 @@ function ItemCard({
         <ItemEditor
           eventId={eventId}
           item={item}
+          files={files}
           onDone={async () => {
             setEditing(false);
             await onSaved();
@@ -212,11 +230,13 @@ function TimingLine({ item, t }: { item: ItemRow; t: TimelineItemResult | undefi
 function ItemEditor({
   eventId,
   item,
+  files,
   onDone,
   onError,
 }: {
   eventId: string;
   item: ItemRow;
+  files: FileRow[];
   onDone: () => Promise<void>;
   onError: (msg: string) => void;
 }) {
@@ -229,7 +249,19 @@ function ItemEditor({
     actualStart: toLocalInput(item.actualStart),
     actualEnd: toLocalInput(item.actualEnd),
   });
+  const [assigned, setAssigned] = useState<string[]>(item.fileIds);
   const [busy, setBusy] = useState(false);
+  const toggleFile = (id: string) =>
+    setAssigned((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
+  const moveFile = (id: string, dir: -1 | 1) =>
+    setAssigned((a) => {
+      const i = a.indexOf(id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= a.length) return a;
+      const next = [...a];
+      [next[i], next[j]] = [next[j]!, next[i]!];
+      return next;
+    });
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setV((p) => ({ ...p, [k]: e.target.value }));
 
@@ -250,6 +282,9 @@ function ItemEditor({
           version: item.version,
         },
       });
+      if (assigned.join() !== item.fileIds.join()) {
+        await api(`/api/events/${eventId}/items/${item.id}/files`, { method: "PUT", body: { fileIds: assigned } });
+      }
       await onDone();
     } catch (err) {
       onError(errorMessage(err));
@@ -308,6 +343,40 @@ function ItemEditor({
           Coordinator remarks
           <textarea maxLength={5000} value={v.remarks} onChange={set("remarks")} />
         </label>
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="muted small">Files for this item (in presentation order)</span>
+          {files.length === 0 && <span className="muted small">No files uploaded yet — use the Files tab.</span>}
+          {assigned.map((id, i) => {
+            const f = files.find((x) => x.id === id);
+            if (!f) return null;
+            return (
+              <div key={id} className="row" style={{ gap: 6 }}>
+                <span className="chip">{i + 1}. {f.displayName}</span>
+                <button type="button" className="btn-sm btn-ghost" disabled={i === 0} onClick={() => moveFile(id, -1)} aria-label="Move file up">↑</button>
+                <button type="button" className="btn-sm btn-ghost" disabled={i === assigned.length - 1} onClick={() => moveFile(id, 1)} aria-label="Move file down">↓</button>
+                <button type="button" className="btn-sm btn-ghost" onClick={() => toggleFile(id)}>Remove</button>
+              </div>
+            );
+          })}
+          {files.some((f) => !assigned.includes(f.id)) && (
+            <select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) toggleFile(e.target.value);
+              }}
+              aria-label="Add a file"
+            >
+              <option value="">+ Add a file…</option>
+              {files
+                .filter((f) => !assigned.includes(f.id))
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.displayName} ({FILE_CATEGORY_LABELS[f.category]})
+                  </option>
+                ))}
+            </select>
+          )}
+        </div>
         <div className="spread">
           <button className="btn-primary">{busy ? "Saving…" : "Save item"}</button>
           <button type="button" className="btn-danger" onClick={remove}>

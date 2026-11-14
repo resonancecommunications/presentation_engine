@@ -1,3 +1,4 @@
 export * from "./domain.ts";
 export * from "./schemas.ts";
 export * from "./timeline.ts";
+export * from "./files.ts";

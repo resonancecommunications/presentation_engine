@@ -14,6 +14,7 @@ import { conflict, invalidState, notFound } from "@/server/errors";
 import type { SessionUser } from "@/server/auth/session";
 import { logActivity } from "./activity";
 import { listItems } from "./programItems";
+import { itemFileMap, listFiles } from "./files";
 
 const coordinator = alias(users, "coordinator");
 
@@ -69,11 +70,12 @@ export async function getEvent(db: DbOrTx, id: string) {
   return row;
 }
 
-/** Event + schedule + computed timing, the payload for the event workspace. */
+/** Event + schedule (with assigned files) + files + computed timing: the workspace payload. */
 export async function getWorkspace(db: Db, id: string, now = new Date()) {
   const event = await getEvent(db, id);
-  const items = await listItems(db, id);
-  return { event, items, timeline: computeTimeline(items, now), serverTime: now.toISOString() };
+  const [rawItems, links, files] = await Promise.all([listItems(db, id), itemFileMap(db, id), listFiles(db, id)]);
+  const items = rawItems.map((i) => ({ ...i, fileIds: links.get(i.id) ?? [] }));
+  return { event, items, files, timeline: computeTimeline(items, now), serverTime: now.toISOString() };
 }
 
 export function assertEditable(event: Pick<Event, "status">): void {

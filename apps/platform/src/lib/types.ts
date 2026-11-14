@@ -1,4 +1,4 @@
-import type { EventStatus, ItemStatus, TimelineSummary, UserRole } from "@resonance/shared";
+import type { EventStatus, FileCategory, ItemStatus, SyncStatus, TimelineSummary, UserRole } from "@resonance/shared";
 
 /** JSON shapes returned by the API (dates arrive as ISO strings). */
 
@@ -46,11 +46,55 @@ export interface ItemRow {
   remarks: string | null;
   displayOrder: number;
   version: number;
+  fileIds: string[];
+}
+
+export interface FileVersionRow {
+  version: number;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  uploadedAt: string;
+  uploadedByName: string | null;
+}
+
+export interface DeviceSyncRow {
+  deviceId: string;
+  deviceName: string;
+  version: number;
+  status: SyncStatus;
+  error: string | null;
+  reportedAt: string;
+  isCurrent: boolean;
+}
+
+export interface FileRow {
+  id: string;
+  eventId: string;
+  displayName: string;
+  category: FileCategory;
+  currentVersion: number;
+  createdAt: string;
+  updatedAt: string;
+  current: FileVersionRow;
+  itemIds: string[];
+  sync: DeviceSyncRow[];
+}
+
+export interface DeviceRow {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+  lastIp: string | null;
+  revokedAt: string | null;
 }
 
 export interface Workspace {
   event: EventRow;
   items: ItemRow[];
+  files: FileRow[];
   timeline: TimelineSummary;
   serverTime: string;
 }

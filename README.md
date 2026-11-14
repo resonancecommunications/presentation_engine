@@ -14,8 +14,11 @@ apps/platform/      Next.js app: central platform, tablet coordinator UI and RES
   drizzle/          SQL migrations (generated, committed)
   tests/            API/integration tests (run against in-memory PostgreSQL)
   scripts/          migrate, seed-admin, smoke test
-packages/shared/    Domain vocabulary, validation schemas, schedule timing engine.
-                    Shared by the platform, the coordinator app and (later) the receiver.
+apps/receiver/      Presentation receiver (runs on the presentation computer):
+                    event file sync + offline verification CLI — see apps/receiver/README.md
+packages/shared/    Domain vocabulary, validation schemas, schedule timing engine,
+                    file types and the event manifest contract.
+                    Shared by the platform, the coordinator app and the receiver.
 docs/               Architecture decisions and project status
 ```
 
@@ -47,7 +50,7 @@ Migrations are applied automatically on first database access
 | --- | --- |
 | `pnpm dev` | Development server |
 | `pnpm build` / `pnpm --filter @resonance/platform start` | Production build / server |
-| `pnpm test` | All unit + API tests (shared + platform) |
+| `pnpm test` | All unit + API tests (shared, platform, receiver) |
 | `pnpm typecheck` | TypeScript checks for every package |
 | `pnpm db:generate --name=<change>` | Generate a migration after editing `src/db/schema.ts` |
 | `pnpm db:migrate` | Apply migrations |

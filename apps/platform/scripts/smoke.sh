@@ -44,8 +44,61 @@ curl -s -b "$JAR" "$BASE/api/events/$EID" | pyget '"ok  workspace: event=%s item
 code=$(curl -s -o /dev/null -w "%{http_code}" -b "$JAR" "${H[@]}" -H "origin: https://evil.example" -d '{"status":"completed"}' "$BASE/api/events/$EID/status"); [ "$code" = 403 ] || fail "cross-origin $code"
 echo "ok  cross-origin rejected"
 
-for p in /login /events /events/new "/events/$EID" /admin/users; do
+for p in /login /events /events/new "/events/$EID" /admin/users /admin/devices /account; do
   code=$(curl -s -o /dev/null -w "%{http_code}" -b "$JAR" "$BASE$p"); [ "$code" = 200 ] || fail "page $p $code"
 done
 echo "ok  pages render"
+
+# ---------------------------------------------------------------- Phase 2: files + receiver sync
+WORK=$(mktemp -d)
+trap 'rm -f "$JAR"; rm -rf "$WORK"' EXIT
+printf '%%PDF-1.4\nsmoke\n%%%%EOF\n' > "$WORK/agenda.pdf"
+python3 -c "import os,sys; sys.stdout.buffer.write(b'\x00\x00\x00\x18ftypmp42' + os.urandom(60*1024*1024))" > "$WORK/intro.mp4"
+up() { curl -s -b "$JAR" -H "content-type: application/octet-stream" --data-binary "@$2" "$BASE$1?filename=$(basename "$2")"; }
+
+PDF_ID=$(up "/api/events/$EID/files" "$WORK/agenda.pdf" | pyget 'd["file"]["id"]')
+START=$(date +%s)
+VID_JSON=$(up "/api/events/$EID/files" "$WORK/intro.mp4")
+VID_ID=$(echo "$VID_JSON" | pyget 'd["file"]["id"]')
+LOCAL_SHA=$(shasum -a 256 "$WORK/intro.mp4" | cut -d' ' -f1)
+[ "$(echo "$VID_JSON" | pyget 'd["file"]["current"]["sha256"]')" = "$LOCAL_SHA" ] || fail "server checksum differs"
+echo "ok  uploaded 60 MB video in $(( $(date +%s) - START ))s, checksum matches"
+
+code=$(curl -s -o /dev/null -w "%{http_code}" -b "$JAR" -H "content-type: application/octet-stream" --data-binary "@$WORK/agenda.pdf" "$BASE/api/events/$EID/files?filename=renamed.mp4")
+[ "$code" = 415 ] || fail "type validation $code"
+echo "ok  mismatched content rejected"
+
+curl -s -o /dev/null -b "$JAR" "${H[@]}" -X PUT -d "{\"fileIds\":[\"$VID_ID\",\"$PDF_ID\"]}" "$BASE/api/events/$EID/items/$I1/files"
+[ "$(curl -s -b "$JAR" "$BASE/api/events/$EID" | pyget '",".join(d["items"][0]["fileIds"])')" = "$VID_ID,$PDF_ID" ] || fail "item files"
+echo "ok  files assigned to program item"
+
+DEV=$(curl -s -b "$JAR" "${H[@]}" -d '{"name":"Smoke test receiver"}' "$BASE/api/devices")
+TOKEN=$(echo "$DEV" | pyget 'd["token"]')
+echo "ok  device registered"
+
+RECV="$(cd "$(dirname "$0")/../../receiver" && pwd)"
+export RESONANCE_CONFIG="$WORK/receiver.json" RESONANCE_DATA_DIR="$WORK/Resonance"
+rx() { (cd "$RECV" && ./node_modules/.bin/tsx src/cli.ts "$@"); }
+rx configure --url "$BASE" --token "$TOKEN" --data-dir "$WORK/Resonance" >/dev/null || fail "receiver configure"
+rx sync "$EID" > "$WORK/sync.log" || { cat "$WORK/sync.log"; fail "receiver sync"; }
+grep -q "Done: 2/2 files ready" "$WORK/sync.log" || { cat "$WORK/sync.log"; fail "sync summary"; }
+LOCAL_VID=$(ls "$WORK/Resonance/Events/$EID/videos/")
+[ "$(shasum -a 256 "$WORK/Resonance/Events/$EID/videos/$LOCAL_VID" | cut -d' ' -f1)" = "$LOCAL_SHA" ] || fail "local copy checksum"
+echo "ok  receiver synced into Events/$EID/{videos,documents}, checksums verified"
+
+SYNCED=$(curl -s -b "$JAR" "$BASE/api/events/$EID/files" | pyget 'sum(1 for f in d["files"] for s in f["sync"] if s["status"]=="synced" and s["isCurrent"])')
+[ "$SYNCED" = 2 ] || fail "platform sync status $SYNCED"
+echo "ok  platform shows both files synced on the device"
+
+rx sync "$EID" | grep -q "0 downloaded" || fail "resync should download nothing"
+echo "ok  re-sync downloads nothing"
+
+printf 'tampered' >> "$WORK/Resonance/Events/$EID/documents/"*.pdf
+if rx verify "$EID" > "$WORK/verify.log"; then fail "verify should fail after tampering"; fi
+grep -q "corrupted" "$WORK/verify.log" || fail "verify output"
+echo "ok  offline verify detects tampering"
+rx sync "$EID" | grep -q "1 downloaded" || fail "repair sync"
+rx verify "$EID" | grep -q "^READY" || fail "verify after repair"
+echo "ok  sync repairs the corrupted file; event READY"
+
 echo "SMOKE TEST PASSED"

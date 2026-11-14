@@ -1,0 +1,59 @@
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { z } from "zod";
+
+/**
+ * Receiver configuration. Resolution order: environment variables, then the
+ * config file (RESONANCE_CONFIG or ~/.resonance/receiver.json).
+ */
+
+const configSchema = z.object({
+  platformUrl: z.url(),
+  deviceToken: z.string().startsWith("rdev_"),
+  /** Root of local event storage; Events/<eventId>/ lives under it. */
+  dataDir: z.string().min(1),
+});
+export type ReceiverConfig = z.infer<typeof configSchema>;
+
+export const defaultConfigPath = () =>
+  process.env.RESONANCE_CONFIG ?? path.join(os.homedir(), ".resonance", "receiver.json");
+export const defaultDataDir = () => path.join(os.homedir(), "Resonance");
+
+async function readConfigFile(file: string): Promise<Partial<ReceiverConfig>> {
+  try {
+    return JSON.parse(await readFile(file, "utf8"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(`Cannot read receiver config ${file}: ${(err as Error).message}`);
+  }
+}
+
+/** Data directory only (works without platform credentials, for offline commands). */
+export async function loadDataDir(file = defaultConfigPath()): Promise<string> {
+  return process.env.RESONANCE_DATA_DIR ?? (await readConfigFile(file)).dataDir ?? defaultDataDir();
+}
+
+export async function loadConfig(file = defaultConfigPath()): Promise<ReceiverConfig> {
+  const fromFile = await readConfigFile(file);
+  const merged = {
+    platformUrl: process.env.RESONANCE_PLATFORM_URL ?? fromFile.platformUrl,
+    deviceToken: process.env.RESONANCE_DEVICE_TOKEN ?? fromFile.deviceToken,
+    dataDir: process.env.RESONANCE_DATA_DIR ?? fromFile.dataDir ?? defaultDataDir(),
+  };
+  const parsed = configSchema.safeParse(merged);
+  if (!parsed.success) {
+    throw new Error(
+      `Receiver is not configured (${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}). ` +
+        `Run: resonance-receiver configure --url <platform-url> --token <device-token>`,
+    );
+  }
+  return parsed.data;
+}
+
+export async function saveConfig(config: ReceiverConfig, file = defaultConfigPath()): Promise<void> {
+  const valid = configSchema.parse(config);
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  await writeFile(file, JSON.stringify(valid, null, 2) + "\n", { mode: 0o600 });
+  await chmod(file, 0o600); // the token is a credential
+}
