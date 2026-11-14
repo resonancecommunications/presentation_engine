@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { FILE_CATEGORY_LABELS, type Command, type TimelineSummary } from "@resonance/shared";
+import { applyTimer, FILE_CATEGORY_LABELS, formatTimer, timerRemainingMs, type Command, type TimelineSummary, type TimerState } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDelta, fmtTime } from "@/lib/format";
 import { presentCommand } from "@/lib/presenter";
@@ -325,6 +325,9 @@ export function LivePanel({
                       </button>
                     </div>
                   )}
+                  {device.lastStatus?.timer && (
+                    <StageTimer timer={device.lastStatus.timer} disabled={busy !== null} send={(key, command) => send(key, command)} />
+                  )}
                 </>
               ) : (
                 <div className="notice small">
@@ -372,6 +375,88 @@ export function LivePanel({
         </div>
       </div>
     </div>
+    </div>
+  );
+}
+
+/**
+ * Stage countdown timer on the presentation computer. Status arrives with the
+ * receiver's heartbeat a few seconds after a change, so each command is also
+ * applied locally until the next report catches up.
+ */
+function StageTimer({ timer, disabled, send }: { timer: TimerState; disabled: boolean; send: (key: string, command: Command) => Promise<unknown> }) {
+  const [, setTick] = useState(0);
+  const [override, setOverride] = useState<{ timer: TimerState; until: number } | null>(null);
+  const [minutes, setMinutes] = useState("");
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 500);
+    return () => clearInterval(t);
+  }, []);
+  // Drop the local guess once the receiver reports a different timer (polls repeat unchanged reports).
+  const reported = JSON.stringify(timer);
+  useEffect(() => setOverride(null), [reported]);
+  const t = override && override.until > Date.now() ? override.timer : timer;
+  const ms = timerRemainingMs(t, Date.now());
+  const customMinutes = Number(minutes.replace(",", "."));
+  const run = (action: Extract<Command, { type: "TIMER" }>["action"], extra: { seconds?: number; style?: TimerState["style"] } = {}) => {
+    void send(`timer:${action}`, { type: "TIMER", action, ...extra }).then(() => {
+      const next = applyTimer(t, { action, ...extra }, Date.now());
+      if (typeof next !== "string") setOverride({ timer: next, until: Date.now() + 8000 });
+    });
+  };
+  return (
+    <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
+      <div className="spread">
+        <span className="muted small">Stage timer{t.label ? ` · ${t.label}` : ""}</span>
+        <span className={`badge ${t.visible ? "s-in_progress" : "s-pending"}`}>{t.visible ? "On the projector" : "Hidden"}</span>
+      </div>
+      <div className="spread" style={{ alignItems: "baseline" }}>
+        <span style={{ fontSize: 34, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: ms <= -1000 ? "var(--danger)" : ms <= 60_000 ? "var(--warn)" : undefined }}>
+          {formatTimer(ms)}
+        </span>
+        <span className="muted small">{t.running ? (ms <= -1000 ? "Over time" : "Running") : "Stopped"}</span>
+      </div>
+      <div className="row">
+        {t.running ? (
+          <button className="btn-sm" disabled={disabled} onClick={() => run("PAUSE")}>⏸ Pause</button>
+        ) : (
+          <button className="btn-sm btn-primary" disabled={disabled} onClick={() => run("START")}>▶ Start</button>
+        )}
+        <button className="btn-sm" disabled={disabled} onClick={() => run("RESET")}>↺ Reset</button>
+        <button className="btn-sm" disabled={disabled} onClick={() => run("ADJUST", { seconds: -60 })}>−1 min</button>
+        <button className="btn-sm" disabled={disabled} onClick={() => run("ADJUST", { seconds: 60 })}>+1 min</button>
+      </div>
+      <div className="row">
+        {[5, 10, 15, 30].map((m) => (
+          <button key={m} className="btn-sm" disabled={disabled} onClick={() => run("SET", { seconds: m * 60 })}>
+            {m} min
+          </button>
+        ))}
+        <span className="row" style={{ flexWrap: "nowrap", gap: 6 }}>
+          <input value={minutes} inputMode="decimal" placeholder="Min" aria-label="Timer length in minutes" style={{ width: 64 }} onChange={(e) => setMinutes(e.target.value)} />
+          <button
+            className="btn-sm"
+            disabled={disabled || !(customMinutes > 0)}
+            onClick={() => {
+              run("SET", { seconds: Math.min(24 * 3600, Math.max(1, Math.round(customMinutes * 60))) });
+              setMinutes("");
+            }}
+          >
+            Set
+          </button>
+        </span>
+      </div>
+      <div className="row">
+        {t.visible ? (
+          <button className="btn-sm" disabled={disabled} onClick={() => run("HIDE")}>Hide from projector</button>
+        ) : (
+          <button className="btn-sm btn-ok" disabled={disabled} onClick={() => run("SHOW")}>Show on projector</button>
+        )}
+        <select value={t.style} disabled={disabled} aria-label="Timer style" onChange={(e) => run("UPDATE", { style: e.target.value as TimerState["style"] })}>
+          <option value="corner">Corner</option>
+          <option value="full">Full screen</option>
+        </select>
+      </div>
     </div>
   );
 }

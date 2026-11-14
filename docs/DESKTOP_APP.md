@@ -136,6 +136,28 @@ window (the display window hides its menu).
 The platform's **Live** tab can also control the screen while there is
 internet. Without internet, use the live control page.
 
+## Stage timer
+
+A countdown timer for speakers and sessions, in the **Stage timer** card of
+the live control page (tablet and operator console) and in the platform's
+**Live** tab.
+
+- **Length:** 5–45 minute buttons, or type minutes and press **Set**.
+- **▶ Start / ⏸ Pause**, **↺ Reset**, **− 1 min / + 1 min** (also while running).
+- **Title** (optional): text above the digits, for example the speaker's name.
+- **SHOW ON PROJECTOR / Hide from projector:** the timer is hidden until you
+  show it. It keeps running while hidden, so you can start it early and show
+  it when the speaker begins.
+- **Shown as:** **Corner** (small, top right, over the slides) or
+  **Full screen** (covers everything, for a "starts in" countdown).
+- In the last minute the digits turn amber. After zero the timer keeps
+  counting as overtime (`-0:12`) in red.
+
+The timer runs on the presentation computer, so every tablet and the
+projector show the same time, and it survives a display reload. It does not
+appear over live websites (they are shown in a separate browser view). It
+resets when the desktop app restarts.
+
 ## Useful commands
 
 All run in `apps/receiver`:
@@ -185,6 +207,7 @@ Files you add to these folders by hand are never deleted by a sync.
 | The tablet cannot open the live control page | Same Wi-Fi as the computer? Client/AP isolation off on the router? Firewall prompt allowed? |
 | Display window on the laptop instead of the projector | Set the display to extend, not mirror; unplug and replug the cable |
 | An event or file is missing on the computer | Check the event's Presentation tab: is the computer assigned? Then press **⟳ Sync now**. If it still fails, read "Last sync problem" in the operator console |
+| The timer is running but not on the projector | Press **SHOW ON PROJECTOR** in the Stage timer card. Live websites cover it: close the website or use the full-screen timer once it is closed |
 | The projector looks stuck | Menu → Receiver → Reload display window (⌘⇧R / Ctrl+Shift+R), then reopen the file |
 | "Port already in use" | Another copy is running. Close it, or start with a different `RESONANCE_PORT` |
 | Video plays without sound | Check the computer's audio output and volume |

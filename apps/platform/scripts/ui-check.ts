@@ -188,6 +188,21 @@ try {
   await until(() => !receiver!.state.holding.active, "holding off");
   step("holding screen on and off from the dashboard");
 
+  await page.getByRole("button", { name: "10 min", exact: true }).click();
+  await until(() => receiver!.state.timer.durationSeconds === 600, "timer 10 min");
+  await page.getByRole("button", { name: "▶ Start" }).click();
+  await until(() => receiver!.state.timer.running, "timer running");
+  await page.getByRole("button", { name: "Show on projector" }).click();
+  await until(() => receiver!.state.timer.visible, "timer shown");
+  await display.locator("#timer:not(.hidden)").waitFor();
+  await page.getByRole("button", { name: "Hide from projector" }).waitFor({ timeout: 5_000 }); // applied at once, before the next heartbeat
+  if (SHOTS) await display.screenshot({ path: path.join(SHOTS, "3-display-timer.png") });
+  await shot(page, "3-live-timer");
+  await page.getByRole("button", { name: "Hide from projector" }).click();
+  await until(() => !receiver!.state.timer.visible, "timer hidden");
+  await display.locator("#timer.hidden").waitFor({ state: "attached" });
+  step("stage timer set, started, shown and hidden from the dashboard");
+
   await page.getByRole("button", { name: /Complete & start next: Keynote/ }).click();
   await until(() => receiver!.state.current?.category === "document", "agenda on display");
   step("Complete & start next → Keynote running, its PDF shown");

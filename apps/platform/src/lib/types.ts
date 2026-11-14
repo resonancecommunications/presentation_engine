@@ -1,4 +1,4 @@
-import type { ChecklistSection, EventStatus, FileCategory, ItemStatus, SyncStatus, TimelineSummary, UserRole } from "@resonance/shared";
+import type { ChecklistSection, EventStatus, FileCategory, ItemStatus, SyncStatus, TimelineSummary, TimerState, UserRole } from "@resonance/shared";
 
 /** JSON shapes returned by the API (dates arrive as ISO strings). */
 
@@ -99,6 +99,7 @@ export interface ReceiverStatusSnapshot {
   display?: { connected: boolean; needsInteraction: boolean; screens: { label: string; primary: boolean; presentation: boolean }[] | null };
   current?: { name: string; category: string; playback: string; page: number | null; pageCount: number | null; fileId?: string } | null;
   holding?: { active: boolean; message: string | null };
+  timer?: TimerState;
   events?: { id: string; title: string; totalFiles: number; syncedFiles: number; ready: boolean; syncedAt: string }[];
   controllers?: number;
 }

@@ -191,6 +191,11 @@ _Last updated: 2026-11-14 (session 6)_
 - Phase 6 — offline PWA, IndexedDB queue, sync + conflict resolution
 - Cloud object-storage backup of uploaded files (`FileStorage` backend)
 
+- **Stage timer** (new): countdown for speakers and sessions, shown on or hidden from the projector
+  (corner or full screen, optional title, last-minute amber, overtime counting in red). It is controlled
+  from the tablet / operator console and the platform's Live tab, and runs on the receiver (ADR-23). Tests:
+  shared reducer tests, a receiver hub test, real-browser display and tablet tests, and a platform UI check step.
+
 ## Known issues / limitations
 
 - Multi-device updates arrive by polling (workspace 10 s; device status 3 s on the Live tab), not push.
@@ -213,4 +218,7 @@ _Last updated: 2026-11-14 (session 6)_
 - iOS: "Add to Home Screen" uses the SVG icon; a PNG apple-touch-icon may be needed for a nicer
   home-screen icon. Service workers need HTTPS (or localhost) — the cloud deployment must use HTTPS.
 - Deleting a file does not remove copies already synced to receivers until their next sync.
+- The stage timer is not drawn over live websites (native browser view) and resets when the
+  receiver restarts. On the platform's Live tab its state follows the heartbeat (a few seconds), and
+  local changes are shown immediately.
 - Times display in the device time zone; no per-event venue time zone.

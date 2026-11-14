@@ -221,6 +221,27 @@ describe("command routing", () => {
     expect(r.state.holding.active).toBe(false);
   });
 
+  it("runs the stage timer on the receiver: acks without a display, pushes changes to the display", async () => {
+    const c = await controller();
+    c.send({ type: "command", id: "t1", command: { type: "TIMER", action: "SET", seconds: 600, label: "Keynote" } });
+    expect(await c.next("ack", (a) => a.id === "t1")).toMatchObject({ ok: true });
+    c.send({ type: "command", id: "t2", command: { type: "TIMER", action: "START" } });
+    expect(await c.next("ack", (a) => a.id === "t2")).toMatchObject({ ok: true });
+    expect(r.state.timer).toMatchObject({ durationSeconds: 600, running: true, visible: false, label: "Keynote" });
+    const st = await c.next("state", (m) => m.state.timer.running);
+    expect(st.serverTime).toBeGreaterThan(0);
+
+    // A display connecting later gets the running timer; showing it reaches the display without an execute round trip.
+    const d = await Client.open(wsUrl, { type: "hello", role: "display" });
+    expect((await d.next("welcome")).state.timer.endsAt).toBe(r.state.timer.endsAt);
+    c.send({ type: "command", id: "t3", command: { type: "TIMER", action: "SHOW", style: "full" } });
+    expect(await c.next("ack", (a) => a.id === "t3")).toMatchObject({ ok: true });
+    expect((await d.next("timer")).timer).toMatchObject({ visible: true, style: "full", running: true });
+
+    c.send({ type: "command", id: "t4", command: { type: "TIMER", action: "SET", seconds: 0 } });
+    expect(await c.next("ack", (a) => a.id === "t4")).toMatchObject({ ok: false, error: expect.stringMatching(/between/) });
+  });
+
   it("fails in-flight commands when the display disconnects, and replaces older displays", async () => {
     const c = await controller();
     const d1 = await display();

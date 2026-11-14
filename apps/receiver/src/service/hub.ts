@@ -5,6 +5,7 @@ import {
   COMMAND_TIMEOUT_MS,
   controllerMessageSchema,
   displayMessageSchema,
+  applyTimer,
   type Command,
   type ReceiverState,
   type ServerMessage,
@@ -77,7 +78,7 @@ export class Hub {
   private attachController(ws: WebSocket) {
     this.controllers.add(ws);
     this.state.controllers = this.controllers.size;
-    send(ws, { type: "welcome", role: "controller", state: this.state });
+    send(ws, { type: "welcome", role: "controller", state: this.state, serverTime: Date.now() });
     this.changed();
     ws.on("message", (raw) => void this.onControllerMessage(ws, raw.toString()));
     ws.on("close", () => {
@@ -91,7 +92,7 @@ export class Hub {
     if (this.display) this.display.close(4002, "replaced by a newer display");
     this.display = ws;
     this.state.display.connected = true;
-    send(ws, { type: "welcome", role: "display", state: this.state });
+    send(ws, { type: "welcome", role: "display", state: this.state, serverTime: Date.now() });
     this.changed();
     ws.on("message", (raw) => this.onDisplayMessage(raw.toString()));
     ws.on("close", () => {
@@ -129,6 +130,18 @@ export class Hub {
   }
 
   private async execute(controller: Reply, id: string, command: Command) {
+    // The timer lives on the receiver: it keeps running while hidden or while
+    // the display reconnects, so it is acknowledged here, not by the display.
+    if (command.type === "TIMER") {
+      const { type: _type, ...timerCommand } = command;
+      const next = applyTimer(this.state.timer, timerCommand, Date.now());
+      if (typeof next === "string") return this.reply(controller, id, false, next);
+      this.state.timer = next;
+      if (this.display) send(this.display, { type: "timer", timer: next });
+      this.changed();
+      return this.reply(controller, id, true, null);
+    }
+
     // Holding screen state lives on the receiver so a reconnecting display restores it.
     if (command.type === "SHOW_HOLDING_SCREEN") {
       this.state.holding = { active: true, message: command.message?.trim() || null };
@@ -197,7 +210,7 @@ export class Hub {
     if (this.broadcastTimer) return;
     this.broadcastTimer = setTimeout(() => {
       this.broadcastTimer = null;
-      const msg: ServerMessage = { type: "state", state: this.state };
+      const msg: ServerMessage = { type: "state", state: this.state, serverTime: Date.now() };
       for (const c of this.controllers) send(c, msg);
     }, STATE_THROTTLE_MS);
   }

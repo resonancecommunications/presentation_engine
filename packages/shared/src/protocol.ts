@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FILE_CATEGORIES } from "./files.ts";
+import { TIMER_ACTIONS, TIMER_LABEL_MAX, TIMER_MAX_SECONDS, TIMER_STYLES, type TimerState } from "./timer.ts";
 
 /**
  * Presentation control protocol (WebSocket over the venue LAN).
@@ -27,6 +28,7 @@ export const COMMAND_TYPES = [
   "SET_ZOOM",
   "SHOW_HOLDING_SCREEN",
   "RETURN_TO_EVENT",
+  "TIMER",
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -59,6 +61,14 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("SET_ZOOM"), zoom: z.union([z.literal("fit"), z.number().min(0.1).max(8)]) }),
   z.object({ type: z.literal("SHOW_HOLDING_SCREEN"), message: z.string().max(200).optional() }),
   z.object({ type: z.literal("RETURN_TO_EVENT") }),
+  /** Stage countdown timer; handled by the receiver itself (see timer.ts). */
+  z.object({
+    type: z.literal("TIMER"),
+    action: z.enum(TIMER_ACTIONS),
+    seconds: z.number().int().min(-TIMER_MAX_SECONDS).max(TIMER_MAX_SECONDS).optional(),
+    label: z.string().max(TIMER_LABEL_MAX).optional(),
+    style: z.enum(TIMER_STYLES).optional(),
+  }),
 ]);
 export type Command = z.infer<typeof commandSchema>;
 
@@ -129,6 +139,7 @@ export interface ReceiverState {
   };
   current: DisplayContent | null;
   holding: { active: boolean; message: string | null };
+  timer: TimerState;
   events: LocalEventSummary[];
   controllers: number;
 }
@@ -173,8 +184,11 @@ export interface ResolvedFile {
 }
 
 export type ServerMessage =
-  | { type: "welcome"; role: "controller" | "display"; state: ReceiverState }
-  | { type: "state"; state: ReceiverState }
+  /** serverTime: the receiver's clock (epoch ms), so controllers can show a running timer correctly. */
+  | { type: "welcome"; role: "controller" | "display"; state: ReceiverState; serverTime: number }
+  | { type: "state"; state: ReceiverState; serverTime: number }
+  /** To the display: the timer changed. */
+  | { type: "timer"; timer: TimerState }
   | { type: "ack"; id: string; ok: boolean; error: string | null }
   | {
       type: "execute";

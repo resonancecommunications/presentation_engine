@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RECEIVER_DEFAULT_PORT, type ReceiverState, type ScreenInfo } from "@resonance/shared";
+import { initialTimer, RECEIVER_DEFAULT_PORT, type ReceiverState, type ScreenInfo } from "@resonance/shared";
 import { LocalStore } from "../localStore.ts";
 import { PlatformClient } from "../platformClient.ts";
 import { RECEIVER_VERSION } from "../version.ts";
@@ -68,6 +68,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     display: { connected: false, screens: null, needsInteraction: false },
     current: null,
     holding: { active: false, message: null },
+    timer: initialTimer(),
     events: [],
     controllers: 0,
   };

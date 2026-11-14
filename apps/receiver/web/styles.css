@@ -33,6 +33,22 @@ body.display { background: #000; overflow: hidden; cursor: none; }
 #interaction, #offline { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 10px 18px; border-radius: 8px; background: rgba(0,0,0,.75); color: #fff; font-size: 15px; cursor: pointer; }
 #interaction { background: var(--warn); color: #000; }
 
+/* stage timer (over content and the holding screen) */
+#timer { position: fixed; z-index: 15; display: flex; flex-direction: column; align-items: center; color: #fff; font-variant-numeric: tabular-nums; pointer-events: none; }
+#timer-time { font-weight: 700; line-height: 1; letter-spacing: -.01em; }
+#timer-label { font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+#timer-label:empty { display: none; }
+#timer.corner { top: 2.5vh; right: 2vw; padding: 1.2vh 1.6vw; border-radius: 1vw; background: rgba(0,0,0,.72); gap: .6vh; max-width: 30vw; }
+#timer.corner #timer-time { font-size: clamp(28px, 5.5vw, 140px); }
+#timer.corner #timer-label { font-size: clamp(12px, 1.4vw, 36px); color: #c7d2ea; }
+#timer.full { inset: 0; justify-content: center; gap: 3vh; background: radial-gradient(ellipse at center, #1a1f2b 0%, #050608 70%); padding: 5vw; }
+#timer.full #timer-time { font-size: min(26vw, 48vh); }
+#timer.full #timer-label { font-size: clamp(22px, 4.5vw, 84px); max-width: 85vw; }
+#timer.ending #timer-time { color: var(--warn); }
+#timer.over #timer-time { color: var(--danger); animation: timer-pulse 1s ease-in-out infinite; }
+@keyframes timer-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { #timer.over #timer-time { animation: none; } }
+
 /* ------------------------------------------------------------ control */
 body.control { padding-bottom: 32px; }
 .wrap { max-width: 980px; margin: 0 auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -70,4 +86,10 @@ input[type=range] { width: 100%; height: 36px; accent-color: var(--accent); }
 .toast.ok { background: var(--ok); }
 .now-title { font-size: 1.15rem; font-weight: 700; }
 .pin { font-size: 2rem; letter-spacing: .3em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.timer-on { border-color: var(--accent); }
+.timer-big { font-size: 44px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.timer-ending { color: var(--warn); }
+.timer-over { color: var(--danger); }
+.badge-on { background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--text); }
+.active-choice { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface-2)); }
 .holding-on { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }

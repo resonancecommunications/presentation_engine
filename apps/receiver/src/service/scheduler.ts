@@ -158,6 +158,7 @@ export class Scheduler {
             pageCount: s.current.pageCount,
           },
           holding: s.holding,
+          timer: s.timer,
           events: s.events,
           controllers: s.controllers,
           storage: await storageInfo(this.store.dataDir),

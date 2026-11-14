@@ -202,6 +202,38 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     expect(await visible("#holding")).toBe(false);
   });
 
+  it("stage timer: hidden until shown, counts down in a corner or full screen, keeps running while hidden", async () => {
+    expect(await visible("#timer")).toBe(false);
+    expect(await cmd({ type: "TIMER", action: "SET", seconds: 90, label: "Keynote" })).toMatchObject({ ok: true });
+    expect(await cmd({ type: "TIMER", action: "START" })).toMatchObject({ ok: true });
+    expect(await visible("#timer")).toBe(false); // running but hidden
+
+    expect(await cmd({ type: "TIMER", action: "SHOW" })).toMatchObject({ ok: true });
+    await page.locator("#timer.corner:not(.hidden)").waitFor();
+    expect(await page.locator("#timer-label").textContent()).toBe("Keynote");
+    const first = await page.locator("#timer-time").textContent();
+    expect(first).toMatch(/^1:(30|29|28)$/);
+    await page.waitForFunction((t) => document.querySelector("#timer-time")!.textContent !== t, first, { timeout: 3000 });
+    await shot("timer-corner");
+
+    expect(await cmd({ type: "TIMER", action: "UPDATE", style: "full" })).toMatchObject({ ok: true });
+    await page.locator("#timer.full:not(.hidden)").waitFor();
+    await shot("timer-full");
+
+    expect(await cmd({ type: "TIMER", action: "HIDE" })).toMatchObject({ ok: true });
+    expect(await visible("#timer")).toBe(false);
+    expect(r.state.timer.running).toBe(true);
+
+    // last minute and overtime are coloured
+    expect(await cmd({ type: "TIMER", action: "ADJUST", seconds: -120 })).toMatchObject({ ok: true });
+    expect(await cmd({ type: "TIMER", action: "SHOW", style: "corner" })).toMatchObject({ ok: true });
+    await page.locator("#timer.over").waitFor();
+    expect(await page.locator("#timer-time").textContent()).toMatch(/^-0:\d\d$/);
+    expect(await cmd({ type: "TIMER", action: "RESET" })).toMatchObject({ ok: true });
+    expect(await page.locator("#timer-time").textContent()).toBe("1:30");
+    expect(await cmd({ type: "TIMER", action: "HIDE" })).toMatchObject({ ok: true });
+  });
+
   it("keeps audio playing under the holding screen", async () => {
     expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(4), autoplay: true })).toMatchObject({ ok: true });
     await until((s) => s.current?.category === "audio" && s.current.playback === "playing");
@@ -304,6 +336,24 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     await tablet.getByRole("button", { name: "Return to event" }).click();
     await until((s) => !s.holding.active);
 
+    // stage timer from the tablet
+    const card = tablet.getByTestId("timer-card");
+    await card.getByRole("button", { name: "10 min" }).click();
+    await until((s) => s.timer.durationSeconds === 600);
+    await card.getByRole("button", { name: "▶ Start" }).click();
+    await until((s) => s.timer.running);
+    await card.getByRole("button", { name: "SHOW ON PROJECTOR" }).click();
+    await until((s) => s.timer.visible);
+    await page.locator("#timer:not(.hidden)").waitFor();
+    await card.getByText("● On the projector").waitFor();
+    await card.locator("[data-timer]", { hasText: /^(10:00|9:5\d)$/ }).waitFor();
+    await card.getByRole("button", { name: "Full screen" }).click();
+    await until((s) => s.timer.style === "full");
+    if (SHOTS) await tablet.screenshot({ path: path.join(SHOTS, "control-timer.png"), fullPage: true });
+    await card.getByRole("button", { name: "Hide from projector" }).click();
+    await until((s) => !s.timer.visible);
+    expect(await visible("#timer")).toBe(false);
+
     // the token survives a reload (stored on the tablet)
     await tablet.reload();
     await tablet.getByText("Receiver connected").waitFor();
@@ -311,8 +361,11 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
   });
 
   it("reconnects after the display page reloads", async () => {
+    expect(await cmd({ type: "TIMER", action: "SHOW" })).toMatchObject({ ok: true });
     await page.reload();
     await until((s) => s.display.connected);
+    await page.locator("#timer:not(.hidden)").waitFor(); // restored from the receiver
+    expect(await cmd({ type: "TIMER", action: "HIDE" })).toMatchObject({ ok: true });
     expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(1) })).toMatchObject({ ok: true });
   });
 });

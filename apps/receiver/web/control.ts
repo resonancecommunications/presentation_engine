@@ -1,4 +1,5 @@
-import type { Command, LocalEventSummary, ManifestFile, ReceiverState, ServerMessage } from "@resonance/shared";
+import type { Command, LocalEventSummary, ManifestFile, ReceiverState, ServerMessage, TimerAction, TimerState } from "@resonance/shared";
+import { formatTimer, timerRemainingMs } from "@resonance/shared/timer";
 
 /**
  * Resonance live control — served by the receiver on the venue LAN and used
@@ -38,6 +39,10 @@ let operatorInfo: { pin: string; controlUrls: string[] } | null = null;
 interface VerifyFile { fileId: string; displayName: string; required: boolean; status: string; error: string | null }
 let readiness: { eventId: string; ready: boolean; files: VerifyFile[]; at: number } | null = null;
 let verifying = false;
+/** Receiver clock minus ours, so a running timer reads the same here as on the projector. */
+let clockOffset = 0;
+let timerMinutes = "";
+let timerLabel: string | null = null;
 const pending = new Map<string, { command: Command; sentAt: number; label: string }>();
 
 function load(k: string): string | null {
@@ -122,6 +127,7 @@ function connect() {
   ws.onopen = () => ws!.send(JSON.stringify({ type: "hello", role: "controller", token }));
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data as string) as ServerMessage;
+    if (msg.type === "welcome" || msg.type === "state") clockOffset = msg.serverTime - Date.now();
     if (msg.type === "welcome") {
       connected = true;
       backoff = 500;
@@ -360,6 +366,99 @@ function holdingCard(s: ReceiverState) {
   );
 }
 
+// ------------------------------------------------------------------ timer
+
+const timerCmd = (action: TimerAction, extra: Omit<Extract<Command, { type: "TIMER" }>, "type" | "action"> = {}): Command => ({ type: "TIMER", action, ...extra });
+
+function timerText(t: TimerState) {
+  const ms = timerRemainingMs(t, Date.now() + clockOffset);
+  return { ms, text: formatTimer(ms) };
+}
+
+/** Updates the running timer in place (a full re-render every second would disturb inputs). */
+function tickTimers() {
+  if (!state?.timer) return;
+  const { ms, text } = timerText(state.timer);
+  for (const el of document.querySelectorAll<HTMLElement>("[data-timer]")) {
+    el.textContent = text;
+    el.classList.toggle("timer-over", ms <= -1000);
+    el.classList.toggle("timer-ending", ms > -1000 && ms <= 60_000);
+  }
+  for (const el of document.querySelectorAll<HTMLElement>("[data-timer-state]")) el.textContent = timerStatus(state.timer, ms);
+}
+setInterval(tickTimers, 250);
+
+function timerStatus(t: TimerState, ms: number) {
+  if (t.running) return ms <= -1000 ? "Over time" : "Running";
+  if (ms <= -1000) return "Paused · over time";
+  return t.remainingMs === t.durationSeconds * 1000 ? `Ready · ${formatTimer(t.durationSeconds * 1000)}` : "Paused";
+}
+
+function timerCard(s: ReceiverState) {
+  const t = s.timer;
+  const { ms, text } = timerText(t);
+  const minutes = h("input", { type: "text", inputmode: "decimal", placeholder: "Minutes", maxlength: "5", value: timerMinutes, style: "width:7em" }) as HTMLInputElement;
+  minutes.addEventListener("input", () => (timerMinutes = minutes.value));
+  const setCustom = () => {
+    const m = Number(minutes.value.replace(",", "."));
+    if (!(m > 0) || m * 60 > 24 * 3600) return toast("Enter a length in minutes (up to 24 hours)");
+    timerMinutes = "";
+    sendCommand(timerCmd("SET", { seconds: Math.round(m * 60) }), "Timer length");
+  };
+  minutes.addEventListener("keydown", (e) => e.key === "Enter" && setCustom());
+  const label = h("input", { type: "text", placeholder: "Title above the timer (optional, e.g. speaker name)", maxlength: "80", value: timerLabel ?? t.label ?? "", style: "flex:1;min-width:12em" }) as HTMLInputElement;
+  label.addEventListener("input", () => (timerLabel = label.value));
+  const applyLabel = () => {
+    timerLabel = null;
+    sendCommand(timerCmd("UPDATE", { label: label.value }), "Timer title");
+  };
+  label.addEventListener("keydown", (e) => e.key === "Enter" && applyLabel());
+  const styleBtn = (style: TimerState["style"], text: string) =>
+    h("button", { class: t.style === style ? "active-choice" : "", disabled: !connected, "aria-pressed": String(t.style === style), onclick: () => sendCommand(timerCmd("UPDATE", { style }), "Timer style") }, text);
+
+  return h(
+    "div",
+    { class: `card ${t.visible ? "timer-on" : ""}`, style: "display:flex;flex-direction:column;gap:10px", "data-testid": "timer-card" },
+    h(
+      "div",
+      { class: "spread" },
+      h("h2", {}, "Stage timer"),
+      h("span", { class: `badge ${t.visible ? "badge-on" : ""}`, "data-testid": "timer-visibility" }, t.visible ? "● On the projector" : "Hidden from the projector"),
+    ),
+    h(
+      "div",
+      { class: "spread", style: "align-items:flex-end" },
+      h("div", {}, t.label ? h("div", { class: "muted small" }, t.label) : null, h("div", { class: `timer-big ${ms <= -1000 ? "timer-over" : ms <= 60_000 ? "timer-ending" : ""}`, "data-timer": "" }, text)),
+      h("div", { class: "muted small", "data-timer-state": "" }, timerStatus(t, ms)),
+    ),
+    h(
+      "div",
+      { class: "transport" },
+      t.running ? btn("⏸ Pause", timerCmd("PAUSE"), "primary") : btn("▶ Start", timerCmd("START"), "primary"),
+      btn("↺ Reset", timerCmd("RESET")),
+      btn("− 1 min", timerCmd("ADJUST", { seconds: -60 })),
+      btn("+ 1 min", timerCmd("ADJUST", { seconds: 60 })),
+    ),
+    h(
+      "div",
+      { class: "row" },
+      h("span", { class: "muted small" }, "Length"),
+      ...[5, 10, 15, 20, 30, 45].map((m) => btn(`${m} min`, timerCmd("SET", { seconds: m * 60 }), t.durationSeconds === m * 60 ? "active-choice" : "")),
+      h("span", { class: "row", style: "flex-wrap:nowrap" }, minutes, h("button", { disabled: !connected, onclick: setCustom }, "Set")),
+    ),
+    h("div", { class: "row" }, label, h("button", { disabled: !connected, onclick: applyLabel }, "Apply title")),
+    h(
+      "div",
+      { class: "row" },
+      t.visible ? btn("Hide from projector", timerCmd("HIDE"), "hold-btn") : btn("SHOW ON PROJECTOR", timerCmd("SHOW"), "ok hold-btn"),
+      h("span", { class: "muted small" }, "Shown as"),
+      styleBtn("corner", "Corner"),
+      styleBtn("full", "Full screen"),
+    ),
+    h("div", { class: "muted small" }, "The timer keeps running while hidden. It does not appear over live websites."),
+  );
+}
+
 function programCard(s: ReceiverState) {
   const events = s.events;
   const picker = h(
@@ -489,6 +588,7 @@ function render() {
     syncCard(state),
     operatorCard() ?? "",
     holdingCard(state),
+    timerCard(state),
     nowShowing(state),
     programCard(state),
     readinessCard(state) ?? "",

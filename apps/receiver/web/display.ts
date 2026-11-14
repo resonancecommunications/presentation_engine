@@ -1,4 +1,5 @@
-import type { Command, DisplayContent, ReceiverState, ResolvedFile, ServerMessage } from "@resonance/shared";
+import type { Command, DisplayContent, ReceiverState, ResolvedFile, ServerMessage, TimerState } from "@resonance/shared";
+import { formatTimer, timerRemainingMs } from "@resonance/shared/timer";
 import { ImageRenderer } from "./renderers/image";
 import { MediaRenderer } from "./renderers/media";
 import type { Renderer } from "./renderers/types";
@@ -8,8 +9,8 @@ import { WebRenderer } from "./renderers/web";
  * Resonance display: the fullscreen window on the projector / LED screen.
  * Receives commands from the local receiver over WebSocket, renders content
  * with the matching renderer, and reports results and status back.
- * Nothing but content, the idle screen and the holding screen is ever shown
- * to the audience.
+ * Nothing but content, the idle screen, the holding screen and the stage
+ * timer (when an operator shows it) is ever shown to the audience.
  */
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -74,6 +75,36 @@ function setHolding(active: boolean, message: string | null) {
   else if (wasActive) renderer?.resume?.();
 }
 
+// ------------------------------------------------------------------ timer
+
+const timerEl = $("timer");
+let timer: TimerState | null = null;
+let timerTick: number | null = null;
+
+/** Same computer as the receiver, so the receiver's clock is ours. */
+function drawTimer() {
+  if (!timer) return;
+  const ms = timerRemainingMs(timer, Date.now());
+  $("timer-time").textContent = formatTimer(ms);
+  timerEl.classList.toggle("over", ms <= -1000);
+  timerEl.classList.toggle("ending", ms > -1000 && ms <= 60_000);
+}
+
+function setTimer(t: TimerState) {
+  timer = t;
+  timerEl.classList.toggle("hidden", !t.visible);
+  timerEl.classList.toggle("corner", t.style === "corner");
+  timerEl.classList.toggle("full", t.style === "full");
+  $("timer-label").textContent = t.label ?? "";
+  drawTimer();
+  const tick = t.visible && t.running;
+  if (tick && timerTick === null) timerTick = window.setInterval(drawTimer, 200);
+  if (!tick && timerTick !== null) {
+    clearInterval(timerTick);
+    timerTick = null;
+  }
+}
+
 function closeContent() {
   renderer?.close();
   renderer = null;
@@ -127,6 +158,7 @@ async function execute(msg: Extract<ServerMessage, { type: "execute" }>) {
 
 function applyState(state: ReceiverState) {
   setHolding(state.holding.active, state.holding.message);
+  if (state.timer) setTimer(state.timer);
 }
 
 function connect() {
@@ -142,6 +174,8 @@ function connect() {
     if (msg.type === "welcome") {
       applyState(msg.state);
       reportStatus();
+    } else if (msg.type === "timer") {
+      setTimer(msg.timer);
     } else if (msg.type === "execute") {
       try {
         await execute(msg);

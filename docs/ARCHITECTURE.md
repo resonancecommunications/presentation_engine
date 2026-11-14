@@ -378,3 +378,16 @@ All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 | POST | `/api/devices/relay/results` | device only |
 | POST | `/api/sync/ops` | apply a batch of (offline) coordinator operations; per-op results |
 | GET | `/api/health` | |
+
+### ADR-23 Stage timer owned by the receiver
+The countdown timer is a `TIMER` command (`SET`, `START`, `PAUSE`, `RESET`,
+`ADJUST`, `SHOW`, `HIDE`, `UPDATE`) applied by the receiver hub with the pure
+reducer `applyTimer` (`packages/shared/src/timer.ts`). It is acknowledged
+by the receiver, not by the display, so it works while the display reconnects.
+A running timer is stored as the receiver-clock time it reaches zero
+(`endsAt`). Nothing is broadcast every second: the display (same computer)
+and controllers compute the remaining time locally. Controllers correct for
+clock differences with the `serverTime` field on `welcome` / `state`
+messages. The display gets changes as `{ type: "timer" }` messages, and on
+reconnect from `welcome`. The timer is part of the heartbeat snapshot for the
+platform's Live tab. Being in receiver memory, it resets on restart.
