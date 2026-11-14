@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createPgliteDb, migrateDb, setDbForTesting, type Db } from "@/db/client";
 import { LocalFileStorage, setStorageForTesting } from "@/server/storage/storage";
+import { resetRelayForTesting } from "@/server/relay";
 import { createUser } from "@/server/services/users";
 import { clearAllRateLimits } from "@/server/auth/rateLimit";
 import { POST as login } from "@/app/api/auth/login/route";
@@ -14,6 +15,7 @@ export async function setupTestDb(): Promise<Db> {
   setDbForTesting(db);
   setStorageForTesting(new LocalFileStorage(mkdtempSync(path.join(tmpdir(), "resonance-test-files-"))));
   clearAllRateLimits();
+  resetRelayForTesting();
   return db;
 }
 

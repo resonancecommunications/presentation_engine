@@ -1,4 +1,4 @@
-import type { EventStatus, FileCategory, ItemStatus, SyncStatus, TimelineSummary, UserRole } from "@resonance/shared";
+import type { ChecklistSection, EventStatus, FileCategory, ItemStatus, SyncStatus, TimelineSummary, UserRole } from "@resonance/shared";
 
 /** JSON shapes returned by the API (dates arrive as ISO strings). */
 
@@ -97,7 +97,7 @@ export interface DeviceRow {
 /** Status snapshot a receiver sends with its heartbeat. */
 export interface ReceiverStatusSnapshot {
   display?: { connected: boolean; needsInteraction: boolean; screens: { label: string; primary: boolean; presentation: boolean }[] | null };
-  current?: { name: string; category: string; playback: string; page: number | null; pageCount: number | null } | null;
+  current?: { name: string; category: string; playback: string; page: number | null; pageCount: number | null; fileId?: string } | null;
   holding?: { active: boolean; message: string | null };
   events?: { id: string; title: string; totalFiles: number; syncedFiles: number; ready: boolean; syncedAt: string }[];
   controllers?: number;
@@ -105,6 +105,18 @@ export interface ReceiverStatusSnapshot {
 
 export interface EventDeviceRow extends DeviceRow {
   online: boolean;
+  /** Commands from the workspace reach it through the platform relay. */
+  relayConnected: boolean;
+}
+
+export interface ChecklistRow {
+  id: string;
+  section: ChecklistSection;
+  title: string;
+  done: boolean;
+  doneAt: string | null;
+  doneByName: string | null;
+  displayOrder: number;
 }
 
 export interface Workspace {
@@ -112,6 +124,7 @@ export interface Workspace {
   items: ItemRow[];
   files: FileRow[];
   devices: EventDeviceRow[];
+  checklist: ChecklistRow[];
   timeline: TimelineSummary;
   serverTime: string;
 }

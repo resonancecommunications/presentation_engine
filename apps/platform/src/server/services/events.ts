@@ -16,6 +16,7 @@ import { logActivity } from "./activity";
 import { listItems } from "./programItems";
 import { itemFileMap, listFiles } from "./files";
 import { listEventDevices } from "./devices";
+import { listChecklist } from "./checklist";
 
 const coordinator = alias(users, "coordinator");
 
@@ -74,14 +75,15 @@ export async function getEvent(db: DbOrTx, id: string) {
 /** Event + schedule (with assigned files) + files + computed timing: the workspace payload. */
 export async function getWorkspace(db: Db, id: string, now = new Date()) {
   const event = await getEvent(db, id);
-  const [rawItems, links, files, devices] = await Promise.all([
+  const [rawItems, links, files, devices, checklist] = await Promise.all([
     listItems(db, id),
     itemFileMap(db, id),
     listFiles(db, id),
     listEventDevices(db, id),
+    listChecklist(db, id),
   ]);
   const items = rawItems.map((i) => ({ ...i, fileIds: links.get(i.id) ?? [] }));
-  return { event, items, files, devices, timeline: computeTimeline(items, now), serverTime: now.toISOString() };
+  return { event, items, files, devices, checklist, timeline: computeTimeline(items, now), serverTime: now.toISOString() };
 }
 
 export function assertEditable(event: Pick<Event, "status">): void {

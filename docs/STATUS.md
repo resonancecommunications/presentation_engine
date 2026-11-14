@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-11-14 (session 4)_
+_Last updated: 2026-11-14 (session 5)_
 
 ## Decisions on record
 
@@ -69,6 +69,32 @@ _Last updated: 2026-11-14 (session 4)_
       hidden under the holding screen; plain-browser fallback without remote navigation
 - [x] Heavy renderers code-split (display loads fast; PDF.js / PowerPoint on demand)
 
+### Phase 5 — Event execution
+- [x] Live dashboard (default tab when an event is Ready/Live): current item with timing,
+      remarks and its files; "Complete & start next" (optionally shows the next item's first
+      file automatically); next item; planned-vs-actual timeline with now-line
+- [x] Remote presentation control from the workspace via the platform relay: show any item file,
+      transport adapted to the content (slides / media / images / web), holding screen,
+      near-live "on screen"; falls back to the venue live-control link when not connected
+- [x] Pre-event readiness check (platform) with "Sync & verify files" on presentation computers;
+      offline readiness check on the tablet live-control page
+- [x] Receivers report disk space / writability; heartbeat on screen changes
+- [x] Execution checklist (before/during/after), starter template, attribution
+- [x] Activity history covers checklist, verification requests and presentation commands
+
+## Verification (session 5)
+
+- `pnpm test`: **132 tests** (shared 13, platform 61, receiver 58), three consecutive clean runs
+- New **UI end-to-end check** (`apps/platform/scripts/ui-check.ts`) drives the real coordinator UI
+  in Chrome against a production build, a real receiver service and a headless display: login →
+  event → items → upload .pptx/PDF → assign files → assign computer → readiness "Ready to start" →
+  Live: Start (deck appears on the display via the relay) → Next (slide 2, dashboard shows 2/3) →
+  holding screen on/off → Complete & start next (PDF shown) → checklist — passes; screenshots reviewed
+- It found and I fixed two real UI bugs: the assign list didn't show computers registered after
+  the page loaded; checklist ticks felt unresponsive until the server answered (now optimistic)
+- Also fixed a test-harness race (parallel web builds) that made receiver tests flaky
+- `scripts/smoke.sh`: passes
+
 ## Verification (session 4)
 
 - `pnpm test`: **116 tests** — shared 13, platform 51, receiver 52 (sync 13, service 16,
@@ -109,9 +135,8 @@ _Last updated: 2026-11-14 (session 4)_
 
 ## Next up
 
-- Phase 5 — event execution on the platform: remote-control panel inside the workspace (status),
-  checklists, pre-event readiness check (receiver connection, storage, file presence/integrity/
-  version, viewer readiness, external display)
+- Phase 6 — offline coordinator app: PWA + IndexedDB, queued status/remarks changes, sync and
+  conflict resolution (decided: no interim receiver path)
 - Installers: electron-builder for Windows (.exe) and macOS (.dmg) once certificates are ready;
   auto-start on login
 - PowerPoint fidelity review with real decks; embedded-font handling
@@ -122,7 +147,9 @@ _Last updated: 2026-11-14 (session 4)_
 
 ## Known issues / limitations
 
-- Multi-device updates arrive by polling (10 s), not push.
+- Multi-device updates arrive by polling (workspace 10 s; device status 3 s on the Live tab), not push.
+- The relay is in-memory: a platform restart drops in-flight commands (receivers reconnect within seconds).
+- Starting items does not change the event status unless the event is Ready (it then goes Live).
 - Login rate limiter is in-memory (single server instance assumed).
 - Web content as a live URL (not an uploaded HTML/ZIP) is not supported yet.
 - Uploaded files are stored only on the platform server's disk; no off-site backup yet.

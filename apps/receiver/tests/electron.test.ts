@@ -11,8 +11,6 @@ import { _electron as electron, type ElectronApplication } from "playwright-core
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Command } from "@resonance/shared";
 import { LocalStore } from "../src/localStore.ts";
-import { defaultWebDir } from "../src/service/index.ts";
-import { buildWeb } from "../src/service/webBuild.ts";
 import { Client, writeLocalEvent } from "./helpers.ts";
 
 /**
@@ -62,7 +60,6 @@ describe.skipIf(!electronPath || !existsSync(electronPath) || process.env.SKIP_E
     });
 
   beforeAll(async () => {
-    await buildWeb(defaultWebDir());
     execFileSync("pnpm", ["build:electron"], { cwd: appDir, stdio: "ignore" });
 
     site = http.createServer((_req, res) =>

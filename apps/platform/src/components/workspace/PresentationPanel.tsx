@@ -29,7 +29,19 @@ export function PresentationPanel({
 }) {
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
-  const available = allDevices.filter((d) => !d.revokedAt);
+  // Refreshed when the editor opens: a computer may have been registered since the page loaded.
+  const [fresh, setFresh] = useState<DeviceRow[] | null>(null);
+  const available = (fresh ?? allDevices).filter((d) => !d.revokedAt);
+
+  async function openEditor() {
+    setSelected(assigned.map((d) => d.id));
+    setEditing(true);
+    try {
+      setFresh((await api<{ devices: DeviceRow[] }>("/api/devices")).devices);
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }
 
   async function save() {
     try {
@@ -81,12 +93,7 @@ export function PresentationPanel({
           </div>
         ) : (
           <div>
-            <button
-              onClick={() => {
-                setSelected(assigned.map((d) => d.id));
-                setEditing(true);
-              }}
-            >
+            <button onClick={() => void openEditor()}>
               {assigned.length ? "Change assigned computers" : "Assign a presentation computer"}
             </button>
           </div>

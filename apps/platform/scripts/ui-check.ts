@@ -1,0 +1,170 @@
+/**
+ * UI end-to-end check of the coordinator workflow in a real browser (installed
+ * Chrome), against a running platform, a real receiver service and a headless
+ * display page. Saves screenshots for review.
+ *
+ *   BASE=http://localhost:3100 EMAIL=… PASSWORD=… SHOTS=/tmp/shots tsx scripts/ui-check.ts
+ */
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { chromium, type Page } from "playwright-core";
+import { startReceiver } from "../../receiver/src/service/index.ts";
+import { makePdf, makePptx } from "../../receiver/tests/fixtures.ts";
+
+const BASE = process.env.BASE ?? "http://localhost:3000";
+const EMAIL = process.env.EMAIL!;
+const PASSWORD = process.env.PASSWORD!;
+const SHOTS = process.env.SHOTS;
+const CHROME =
+  process.env.CHROME_PATH ??
+  ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "/usr/bin/google-chrome"].find((p) => existsSync(p));
+if (!CHROME) throw new Error("Chrome not found (set CHROME_PATH)");
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const step = (s: string) => console.log(`ok  ${s}`);
+const shot = async (p: Page, name: string) => SHOTS && (await p.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true }));
+const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+async function until<T>(fn: () => T | Promise<T>, what: string, timeoutMs = 30_000): Promise<T> {
+  const start = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() - start > timeoutMs) throw new Error(`timeout: ${what}`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
+const page = await browser.newPage({ viewport: { width: 1180, height: 900 } }); // landscape tablet
+page.on("pageerror", (e) => console.error("[page error]", e.message));
+let receiver: Awaited<ReturnType<typeof startReceiver>> | null = null;
+
+try {
+  // ---- login
+  await page.goto(`${BASE}/login`);
+  await page.getByLabel("Email").fill(EMAIL);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("heading", { name: "Events" }).waitFor();
+  step("signed in");
+
+  // ---- create event (started 10 minutes ago, so the timeline is live)
+  const title = `UI check ${new Date().toLocaleTimeString()}`;
+  await page.getByRole("link", { name: "+ New event" }).click();
+  await page.getByLabel(/^Title/).fill(title);
+  await page.getByLabel(/^Starts/).fill(local(new Date(Date.now() - 10 * 60000)));
+  await page.getByLabel(/^Ends/).fill(local(new Date(Date.now() + 3 * 3600000)));
+  await page.getByLabel("Venue").fill("Main Hall");
+  await page.getByRole("button", { name: "Create event" }).click();
+  await page.getByRole("heading", { name: title }).waitFor();
+  const eventId = page.url().split("/").pop()!;
+  step(`created event ${eventId}`);
+
+  // ---- program items
+  await page.getByRole("tab", { name: /Program/ }).click();
+  const addForm = page.locator("form", { has: page.getByRole("heading", { name: "Add program item" }) });
+  for (const [name, mins] of [["Opening", "15"], ["Keynote", "30"]] as const) {
+    await addForm.getByLabel("Title", { exact: true }).fill(name);
+    await addForm.getByLabel("Minutes").fill(mins);
+    await addForm.getByRole("button", { name: "Add" }).click();
+    await page.locator(".item-title", { hasText: name }).waitFor();
+  }
+  step("added program items");
+
+  // ---- files
+  await page.getByRole("tab", { name: /Files/ }).click();
+  await page.locator('input[type="file"][multiple]').setInputFiles([
+    { name: "Opening deck.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer: makePptx(3) },
+    { name: "Agenda.pdf", mimeType: "application/pdf", buffer: makePdf(2) },
+  ]);
+  await page.locator(".item-title", { hasText: "Opening deck.pptx" }).waitFor();
+  await page.locator(".item-title", { hasText: "Agenda.pdf" }).waitFor();
+  await shot(page, "1-files");
+  step("uploaded .pptx and PDF through the Files tab");
+
+  // ---- assign files to items via the item editor
+  await page.getByRole("tab", { name: /Program/ }).click();
+  for (const [item, file] of [["Opening", "Opening deck.pptx"], ["Keynote", "Agenda.pdf"]] as const) {
+    const card = page.locator(".card.item", { has: page.locator(".item-title", { hasText: item }) });
+    await card.getByRole("button", { name: "Edit" }).click();
+    await card.getByLabel("Add a file").selectOption({ label: `${file} (${file.endsWith(".pdf") ? "Document" : "Presentation"})` });
+    await card.getByRole("button", { name: "Save item" }).click();
+    await card.locator(".chip", { hasText: file }).waitFor();
+  }
+  step("assigned files to program items");
+
+  // ---- register a presentation computer (admin API) and assign it in the UI
+  const deviceName = `UI check receiver ${Date.now().toString(36)}`;
+  const dev = await page.evaluate(async (name) => {
+    const r = await fetch("/api/devices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+    return (await r.json()) as { device: { id: string }; token: string };
+  }, deviceName);
+  await page.getByRole("tab", { name: /Presentation/ }).click();
+  await page.getByRole("button", { name: /Assign a presentation computer|Change assigned computers/ }).click();
+  await page.getByLabel(deviceName).check();
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.locator(".item-title", { hasText: deviceName }).waitFor();
+  step("assigned the presentation computer in the Presentation tab");
+
+  // ---- start a real receiver + headless display
+  const dataDir = mkdtempSync(path.join(tmpdir(), "resonance-ui-check-"));
+  receiver = await startReceiver({ dataDir, host: "127.0.0.1", port: 0, platform: { url: BASE, token: dev.token, deviceName } });
+  const display = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await display.goto(`${receiver.localUrl}/display`);
+  await until(() => receiver!.state.display.connected, "display connected");
+  await until(() => receiver!.state.events.some((e) => e.id === eventId && e.ready), "receiver synced the event", 60_000).catch((err) => {
+    console.error("receiver state:", JSON.stringify({ receiver: receiver!.state.receiver, events: receiver!.state.events }, null, 2));
+    throw err;
+  });
+  step("receiver synced the event and the display is connected");
+
+  // ---- readiness turns green
+  await page.getByRole("button", { name: "Re-check" }).click();
+  await page.locator(".ready-banner", { hasText: "Ready to start" }).waitFor({ timeout: 30_000 });
+  await shot(page, "2-presentation-readiness");
+  step("readiness check: Ready to start");
+
+  // ---- live dashboard: start item -> deck shows on the display (relay)
+  await page.getByRole("tab", { name: "Live" }).click();
+  await page.getByText("Connected", { exact: true }).waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: /Start: Opening/ }).click();
+  await until(() => receiver!.state.current?.category === "presentation" && receiver!.state.current.page === 1, "deck on display");
+  await display.locator(".pptx-wrap", { hasText: "Slide 1" }).waitFor();
+  step("Start → item running and its deck is on the display (relayed)");
+
+  await page.getByRole("button", { name: "Next ▶" }).click();
+  await until(() => receiver!.state.current?.page === 2, "slide 2");
+  await display.locator(".pptx-wrap", { hasText: "Slide 2" }).waitFor();
+  await page.locator(".item-title", { hasText: "Opening deck.pptx · 2/3" }).waitFor({ timeout: 15_000 });
+  await shot(page, "3-live");
+  if (SHOTS) await display.screenshot({ path: path.join(SHOTS, "3-display.png") });
+  step("Next ▶ turned the slide; dashboard shows 'on screen 2/3'");
+
+  await page.getByPlaceholder("Holding message (optional)").fill("Back in five minutes");
+  await page.getByRole("button", { name: "SHOW HOLDING SCREEN" }).click();
+  await until(() => receiver!.state.holding.active, "holding on");
+  await display.locator("#holding:not(.hidden)").waitFor();
+  await page.getByRole("button", { name: "Return to event" }).click({ timeout: 15_000 });
+  await until(() => !receiver!.state.holding.active, "holding off");
+  step("holding screen on and off from the dashboard");
+
+  await page.getByRole("button", { name: /Complete & start next: Keynote/ }).click();
+  await until(() => receiver!.state.current?.category === "document", "agenda on display");
+  step("Complete & start next → Keynote running, its PDF shown");
+
+  // ---- checklist
+  await page.getByRole("tab", { name: /Checklist/ }).click();
+  await page.getByRole("button", { name: "+ Add starter checklist" }).click();
+  const first = page.locator(".check-row input[type=checkbox]").first();
+  await first.check();
+  await page.locator(".check-row.done").first().waitFor();
+  await shot(page, "4-checklist");
+  step("starter checklist added and an item ticked");
+
+  console.log("UI CHECK PASSED");
+} finally {
+  await receiver?.close();
+  await browser.close();
+}
+process.exit(0);

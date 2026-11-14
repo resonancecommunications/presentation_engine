@@ -1,7 +1,17 @@
 import { createWriteStream } from "node:fs";
 import { Readable, Transform, type TransformCallback } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { deviceEventSchema, eventManifestSchema, type DeviceEvent, type EventManifest, type Heartbeat, type SyncReport } from "@resonance/shared";
+import {
+  deviceEventSchema,
+  eventManifestSchema,
+  RELAY_POLL_SECONDS,
+  type DeviceEvent,
+  type EventManifest,
+  type Heartbeat,
+  type RelayMessage,
+  type RelayResult,
+  type SyncReport,
+} from "@resonance/shared";
 
 /** HTTP client for the central platform, authenticated as a registered device. */
 export class PlatformClient {
@@ -92,6 +102,26 @@ export class PlatformClient {
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) await this.fail(res, "Heartbeat failed");
+  }
+
+  /** Long-poll for relayed commands/tasks; returns [] when the wait elapses. */
+  async relayPoll(signal: AbortSignal, waitSeconds = RELAY_POLL_SECONDS): Promise<RelayMessage[]> {
+    const res = await fetch(this.url(`api/devices/relay?wait=${waitSeconds}`), {
+      headers: this.headers(),
+      signal: AbortSignal.any([signal, AbortSignal.timeout((waitSeconds + 15) * 1000)]),
+    });
+    if (!res.ok) await this.fail(res, "Relay poll failed");
+    return ((await res.json()) as { messages: RelayMessage[] }).messages;
+  }
+
+  async relayResult(result: RelayResult): Promise<void> {
+    const res = await fetch(this.url("api/devices/relay/results"), {
+      method: "POST",
+      headers: this.headers({ "content-type": "application/json" }),
+      body: JSON.stringify(result),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) await this.fail(res, "Relay result failed");
   }
 
   async reportSync(report: SyncReport): Promise<void> {

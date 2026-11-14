@@ -7,6 +7,7 @@ import { forbidden, invalidState, notFound } from "@/server/errors";
 import { logActivity } from "./activity";
 import type { SessionUser } from "@/server/auth/session";
 import { assertEditable, getEvent } from "./events";
+import { getRelay } from "@/server/relay";
 
 /**
  * Presentation computers authenticate as devices, not users. An admin
@@ -107,9 +108,12 @@ export async function listEventDevices(db: Db, eventId: string) {
     .where(eq(eventDevices.eventId, eventId))
     .orderBy(asc(devices.name));
   const now = Date.now();
+  const relay = getRelay();
   return rows.map((d) => ({
     ...d,
     online: !d.revokedAt && !!d.lastSeenAt && now - d.lastSeenAt.getTime() < ONLINE_WINDOW_MS,
+    /** Holding a relay poll: commands from the workspace reach it immediately. */
+    relayConnected: !d.revokedAt && relay.isConnected(d.id),
   }));
 }
 

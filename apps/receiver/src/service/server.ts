@@ -9,6 +9,7 @@ import { AttemptLimiter, type PairingStore } from "./pairing.ts";
 import { resolveLocalFile, sendFile } from "./localFiles.ts";
 import { isLoopback } from "./net.ts";
 import { contentTypeFor, injectHelper } from "./webPackages.ts";
+import type { VerifyResult } from "../sync.ts";
 
 /**
  * Receiver HTTP server (venue LAN):
@@ -19,6 +20,7 @@ import { contentTypeFor, injectHelper } from "./webPackages.ts";
  *   GET  /api/state          controller token
  *   GET  /api/operator       PIN + LAN URLs, controller token from this computer only
  *   GET  /api/events/:id     local event (items + files + local status), controller token
+ *   POST /api/events/:id/verify  full local readiness verification (hashes files), controller token
  *   GET  /files/:event/:file verified local file, this computer only (the viewer)
  *   GET  /web/:event/:file/… extracted ZIP web package, this computer only
  *   WS   /ws                 control channel
@@ -43,6 +45,8 @@ export function createReceiverServer(opts: {
   pairing: PairingStore;
   webDir: string;
   controlUrls: () => string[];
+  /** Full local verification of an event (hashes every file). */
+  verify: (eventId: string) => Promise<VerifyResult>;
 }): Server {
   const { hub, store, pairing, webDir } = opts;
   const limiter = new AttemptLimiter(5, 60_000);
@@ -112,6 +116,14 @@ export function createReceiverServer(opts: {
         if (req.method === "GET" && p === "/api/operator") {
           if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { error: "Operator console only" });
           return json(res, 200, { pin: pairing.pin, controlUrls: opts.controlUrls() });
+        }
+        const vm = /^\/api\/events\/([^/]+)\/verify$/.exec(p);
+        if (req.method === "POST" && vm && UUID.test(vm[1]!)) {
+          try {
+            return json(res, 200, await opts.verify(vm[1]!));
+          } catch (err) {
+            return json(res, 404, { error: (err as Error).message });
+          }
         }
         const m = /^\/api\/events\/([^/]+)$/.exec(p);
         if (req.method === "GET" && m && UUID.test(m[1]!)) {

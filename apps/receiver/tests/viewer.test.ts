@@ -5,8 +5,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Command, ReceiverState } from "@resonance/shared";
 import { LocalStore } from "../src/localStore.ts";
-import { defaultWebDir, startReceiver, type ReceiverHandle } from "../src/service/index.ts";
-import { buildWeb } from "../src/service/webBuild.ts";
+import { startReceiver, type ReceiverHandle } from "../src/service/index.ts";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { makePdf, makePng, makePptx, makeWav, makeWebPackage } from "./fixtures.ts";
@@ -62,7 +61,6 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
 
   beforeAll(async () => {
     if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-    await buildWeb(defaultWebDir());
     browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
 
     // Record a real 2-second WebM in the browser (no ffmpeg needed).

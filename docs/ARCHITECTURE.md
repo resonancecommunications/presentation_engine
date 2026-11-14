@@ -243,6 +243,42 @@ previews, WordArt effects) should be checked with real Resonance decks.
   In plain-browser mode they fall back to an iframe without remote navigation.
   Links need internet at the venue.
 
+### ADR-19 Workspace remote control through a platform relay
+The cloud workspace cannot open connections into the venue network, so the
+receiver keeps one **outbound** long-poll to the platform
+(`GET /api/devices/relay`, held up to 25 s). Commands from the workspace
+(`POST /api/events/:id/devices/:deviceId/commands`) are delivered to it at
+once, executed through the same hub as tablet commands (same validation,
+verified-file resolution, acks, de-duplication) and the result is posted back
+(`/api/devices/relay/results`); the coordinator's request waits for it (12 s).
+Rules: only devices assigned to the event; `OPEN_FILE` only for the event's
+own files; a command not executed in time is removed from the queue and
+reported failed (never delivered late); only the addressed device can answer.
+Maintenance tasks (`sync`, `verify`) use the same channel, de-duplicated, and
+wait for disconnected receivers. The relay state is in memory (single platform
+instance). When the internet drops, the workspace shows the venue-network
+live-control link instead — that path never depends on the platform.
+Receivers also send a heartbeat ~1.5 s after the screen state changes, so the
+dashboard's "on screen" is near-live.
+
+### ADR-20 Readiness check
+`GET /api/events/:id/readiness` evaluates errors (block "ready") and warnings:
+no device assigned · device offline · storage not writable / not enough space
+for what is still to download · required file missing / outdated / corrupted
+(warnings for unassigned files) · unsupported presentation formats · viewer not
+running · needs a click for sound · no external display · live links need
+internet · platform remote control unavailable. Inputs: heartbeats (now
+including free/total disk space and writability) and sync reports. "Sync &
+verify" queues relay tasks so each receiver re-downloads anything missing and
+re-hashes every file; results flow back as sync reports. The tablet page has
+an offline equivalent (`POST /api/events/:id/verify` on the receiver).
+
+### ADR-21 Execution checklist
+`checklist_items` per event, in three sections (before / during / after),
+with who ticked what and when (also in the activity log). A starter template
+(`DEFAULT_CHECKLIST` in shared) can be added and edited; ticks update
+optimistically in the UI.
+
 ## Data model
 
 - `users` — email (unique, lower-cased), name, scrypt hash, role, is_active
@@ -258,6 +294,7 @@ previews, WordArt effects) should be checked with real Resonance decks.
 - `devices` — registered presentation computers (token hash, last seen, revoked)
 - `device_file_status` — latest reported state of each file on each device
 - `event_devices` — presentation computers assigned to each event
+- `checklist_items` — per-event execution checklist (section, done by/at)
 
 ## REST API
 
@@ -290,4 +327,12 @@ All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 | GET | `/api/devices/me/events` | device only: assigned events |
 | POST | `/api/devices/heartbeat` | device only |
 | POST | `/api/devices/sync-report` | device only |
+| GET / POST | `/api/events/:id/checklist` | list · add |
+| PATCH / DELETE | `/api/events/:id/checklist/:itemId` | tick / rename / move · remove |
+| POST | `/api/events/:id/checklist/defaults` | add starter checklist |
+| GET | `/api/events/:id/readiness` | readiness report |
+| POST | `/api/events/:id/readiness/verify` | queue sync + verify on assigned receivers |
+| POST | `/api/events/:id/devices/:deviceId/commands` | relayed presentation command → receiver ack |
+| GET | `/api/devices/relay` | device only: long-poll for commands/tasks |
+| POST | `/api/devices/relay/results` | device only |
 | GET | `/api/health` | |

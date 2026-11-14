@@ -58,7 +58,8 @@ Migrations are applied automatically on first database access
 | `pnpm seed:admin` | Create the initial admin (idempotent) |
 | `pnpm receiver <command>` | Receiver CLI (`serve`, `sync`, `verify`, `pin`, …) |
 | `pnpm receiver:app` | Receiver desktop app (Electron) |
-| `BASE=… EMAIL=… PASSWORD=… apps/platform/scripts/smoke.sh` | End-to-end smoke test against a running server |
+| `BASE=… EMAIL=… PASSWORD=… apps/platform/scripts/smoke.sh` | End-to-end API + receiver smoke test against a running server |
+| `BASE=… EMAIL=… PASSWORD=… [SHOTS=dir] pnpm --filter @resonance/platform exec tsx scripts/ui-check.ts` | Coordinator UI end-to-end check in Chrome (real receiver + display) |
 
 ## Using it from a tablet
 

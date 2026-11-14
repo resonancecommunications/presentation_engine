@@ -14,6 +14,9 @@ import type { ActivityRow, DeviceRow, EventRow, Workspace } from "@/lib/types";
 import { ProgramList } from "@/components/workspace/ProgramList";
 import { FilesPanel } from "@/components/workspace/FilesPanel";
 import { PresentationPanel } from "@/components/workspace/PresentationPanel";
+import { LivePanel } from "@/components/workspace/LivePanel";
+import { ChecklistPanel } from "@/components/workspace/ChecklistPanel";
+import { ReadinessPanel } from "@/components/workspace/ReadinessPanel";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 
 /** Server refresh interval (keeps multiple devices consistent until live push exists). */
@@ -21,7 +24,7 @@ const POLL_MS = 10_000;
 /** Local clock tick for delay calculations. */
 const TICK_MS = 15_000;
 
-type Tab = "program" | "files" | "presentation" | "details" | "activity";
+type Tab = "live" | "program" | "files" | "presentation" | "checklist" | "details" | "activity";
 
 const TRANSITION_LABELS: Partial<Record<`${EventStatus}>${EventStatus}`, string>> = {
   "draft>in_preparation": "Start preparation",
@@ -39,7 +42,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
   const { id } = use(params);
   const [ws, setWs] = useState<Workspace | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("program");
+  const [tab, setTab] = useState<Tab | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const clockOffset = useRef(0);
@@ -83,6 +86,8 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
 
   const { event, items } = ws;
   const readOnly = event.status === "archived";
+  // Default: the live dashboard when the event is about to run or running.
+  const activeTab: Tab = tab ?? (event.status === "ready" || event.status === "live" ? "live" : "program");
 
   return (
     <div className="stack">
@@ -100,22 +105,41 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
       <LiveSummary ws={ws} timeline={timeline} />
 
       <div className="tabs" role="tablist">
-        {(["program", "files", "presentation", "details", "activity"] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
-            {t === "program"
-              ? `Program (${items.length})`
-              : t === "files"
-                ? `Files (${ws.files.length})`
-                : t === "presentation"
-                  ? `Presentation${ws.devices.some((d) => d.online) ? " ●" : ""}`
-                  : t === "details"
-                  ? "Details"
-                  : "Activity"}
+        {(["live", "program", "files", "presentation", "checklist", "details", "activity"] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={activeTab === t} className={activeTab === t ? "active" : ""} onClick={() => setTab(t)}>
+            {t === "live"
+              ? "Live"
+              : t === "program"
+                ? `Program (${items.length})`
+                : t === "files"
+                  ? `Files (${ws.files.length})`
+                  : t === "presentation"
+                    ? `Presentation${ws.devices.some((d) => d.online) ? " ●" : ""}`
+                    : t === "checklist"
+                      ? `Checklist${ws.checklist.length ? ` (${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length})` : ""}`
+                      : t === "details"
+                        ? "Details"
+                        : "Activity"}
           </button>
         ))}
       </div>
 
-      {tab === "program" && (
+      {activeTab === "live" && (
+        <LivePanel
+          event={event}
+          items={items}
+          files={ws.files}
+          devices={ws.devices}
+          checklist={ws.checklist}
+          timeline={timeline}
+          now={now + clockOffset.current}
+          readOnly={readOnly}
+          onChanged={load}
+          onError={setError}
+          onNavigate={(t) => setTab(t)}
+        />
+      )}
+      {activeTab === "program" && (
         <ProgramList
           eventId={event.id}
           items={items}
@@ -127,7 +151,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           onError={setError}
         />
       )}
-      {tab === "files" && (
+      {activeTab === "files" && (
         <FilesPanel
           eventId={event.id}
           files={ws.files}
@@ -138,7 +162,8 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           onError={setError}
         />
       )}
-      {tab === "presentation" && (
+      {activeTab === "presentation" && <ReadinessPanel eventId={event.id} onError={setError} />}
+      {activeTab === "presentation" && (
         <PresentationPanel
           eventId={event.id}
           assigned={ws.devices}
@@ -149,8 +174,11 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           onError={setError}
         />
       )}
-      {tab === "details" && <DetailsTab event={event} readOnly={readOnly} onSaved={load} />}
-      {tab === "activity" && <ActivityTab eventId={event.id} />}
+      {activeTab === "checklist" && (
+        <ChecklistPanel eventId={event.id} items={ws.checklist} readOnly={readOnly} onChanged={load} onError={setError} />
+      )}
+      {activeTab === "details" && <DetailsTab event={event} readOnly={readOnly} onSaved={load} />}
+      {activeTab === "activity" && <ActivityTab eventId={event.id} />}
     </div>
   );
 }
@@ -308,6 +336,13 @@ const ACTION_LABELS: Record<string, string> = {
   "file.renamed": "File renamed",
   "file.deleted": "File deleted",
   "event.devices_changed": "Presentation computers changed",
+  "checklist.added": "Checklist item added",
+  "checklist.template_added": "Starter checklist added",
+  "checklist.checked": "Checked",
+  "checklist.unchecked": "Unchecked",
+  "checklist.removed": "Checklist item removed",
+  "readiness.verify_requested": "File verification requested",
+  "presentation.command": "Presentation",
 };
 
 function describe(a: ActivityRow): string {
@@ -317,6 +352,7 @@ function describe(a: ActivityRow): string {
   const change = d.from && d.to ? `: ${String(d.from)} → ${String(d.to)}` : "";
   const auto = d.automatic ? " (automatic)" : "";
   if (a.action === "file.version_uploaded") return `${label}${title}: v${String(d.version)}`;
+  if (a.action === "presentation.command") return `${label}: ${String(d.command).replace(/_/g, " ").toLowerCase()} on ${String(d.device)}${d.ok ? "" : " (failed)"}`;
   return `${label}${a.action.startsWith("event.status") ? "" : title}${change}${auto}`;
 }
 

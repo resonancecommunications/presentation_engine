@@ -1,10 +1,9 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LocalStore } from "../src/localStore.ts";
-import { defaultWebDir, startReceiver, type ReceiverHandle } from "../src/service/index.ts";
-import { buildWeb } from "../src/service/webBuild.ts";
+import { startReceiver, type ReceiverHandle } from "../src/service/index.ts";
 import { isLoopback } from "../src/service/net.ts";
 import { Client, writeLocalEvent } from "./helpers.ts";
 
@@ -14,9 +13,6 @@ let wsUrl: string;
 let store: LocalStore;
 let fx: Awaited<ReturnType<typeof writeLocalEvent>>;
 
-beforeAll(async () => {
-  await buildWeb(defaultWebDir());
-}, 60_000);
 
 beforeEach(async () => {
   const dataDir = mkdtempSync(path.join(tmpdir(), "resonance-service-"));
@@ -112,6 +108,16 @@ describe("pairing and access", () => {
     expect(part.status).toBe(206);
     expect(Buffer.from(await part.arrayBuffer())).toEqual(Buffer.from(Array.from({ length: 10 }, (_, i) => i + 10)));
     expect((await fetch(`${base}/files/${fx.eventId}/${fx.fileIds[3]}`)).status).toBe(404); // not synced
+  });
+
+  it("runs a local readiness verification for paired controllers", async () => {
+    expect((await fetch(`${base}/api/events/${fx.eventId}/verify`, { method: "POST" })).status).toBe(401);
+    const token = await pair();
+    const res = await fetch(`${base}/api/events/${fx.eventId}/verify`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    const data = (await res.json()) as { ready: boolean; files: { displayName: string; status: string }[] };
+    expect(data.ready).toBe(false);
+    expect(data.files.find((f) => f.displayName === "missing.mp4")?.status).toBe("missing");
+    expect(data.files.filter((f) => f.status === "synced")).toHaveLength(4);
   });
 
   it("gives the operator console the PIN only with a token", async () => {

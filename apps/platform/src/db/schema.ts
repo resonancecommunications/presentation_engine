@@ -13,7 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { EVENT_STATUSES, FILE_CATEGORIES, ITEM_STATUSES, SYNC_STATUSES, USER_ROLES } from "@resonance/shared";
+import { CHECKLIST_SECTIONS, EVENT_STATUSES, FILE_CATEGORIES, ITEM_STATUSES, SYNC_STATUSES, USER_ROLES } from "@resonance/shared";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -24,6 +24,7 @@ export const eventStatus = pgEnum("event_status", EVENT_STATUSES);
 export const itemStatus = pgEnum("item_status", ITEM_STATUSES);
 export const fileCategory = pgEnum("file_category", FILE_CATEGORIES);
 export const syncStatus = pgEnum("sync_status", SYNC_STATUSES);
+export const checklistSection = pgEnum("checklist_section", CHECKLIST_SECTIONS);
 
 export const users = pgTable(
   "users",
@@ -225,6 +226,25 @@ export const deviceFileStatus = pgTable(
     reportedAt: ts("reported_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.deviceId, t.fileId] })],
+);
+
+/** Per-event execution checklist. */
+export const checklistItems = pgTable(
+  "checklist_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    section: checklistSection("section").notNull().default("before"),
+    title: text("title").notNull(),
+    done: boolean("done").notNull().default(false),
+    doneBy: uuid("done_by").references(() => users.id, { onDelete: "set null" }),
+    doneAt: ts("done_at"),
+    displayOrder: integer("display_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("checklist_items_event_idx").on(t.eventId, t.section, t.displayOrder)],
 );
 
 export type User = typeof users.$inferSelect;

@@ -7,6 +7,7 @@ import { RECEIVER_VERSION } from "../version.ts";
 import { Hub } from "./hub.ts";
 import { lanAddresses } from "./net.ts";
 import { PairingStore } from "./pairing.ts";
+import { RelayClient } from "./relay.ts";
 import { Scheduler } from "./scheduler.ts";
 import { createReceiverServer } from "./server.ts";
 
@@ -22,6 +23,8 @@ export interface ReceiverOptions {
   syncIntervalMs?: number;
   heartbeatMs?: number;
   commandTimeoutMs?: number;
+  /** Long-poll the platform for relayed commands (default true when a platform is configured). */
+  relay?: boolean;
 }
 
 export interface ReceiverHandle {
@@ -66,7 +69,9 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
   let port = opts.port ?? RECEIVER_DEFAULT_PORT;
   const controlUrls = () =>
     host === "0.0.0.0" ? lanAddresses().map((a) => `http://${a}:${port}/control`) : [`http://${host}:${port}/control`];
-  const server = createReceiverServer({ hub, store, pairing, webDir, controlUrls });
+  // Created below; the server only calls it on request.
+  let scheduler!: Scheduler;
+  const server = createReceiverServer({ hub, store, pairing, webDir, controlUrls, verify: (eventId) => scheduler.verify(eventId) });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => resolve());
@@ -75,12 +80,22 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
   if (typeof address === "object" && address) port = address.port;
 
   const client = opts.platform ? new PlatformClient(opts.platform.url, opts.platform.token) : null;
-  const scheduler = new Scheduler(state, store, client, () => hub.changed(), {
+  scheduler = new Scheduler(state, store, client, () => hub.changed(), {
     syncIntervalMs: opts.syncIntervalMs ?? 5 * 60_000,
     heartbeatMs: opts.heartbeatMs ?? 30_000,
     controlUrls,
   });
   await scheduler.start();
+  hub.onStateChange = () => scheduler.nudgeHeartbeat();
+  const relay = client
+    ? new RelayClient(client, hub, scheduler, (online) => {
+        if (state.receiver.platformOnline !== online) {
+          state.receiver.platformOnline = online;
+          hub.changed();
+        }
+      })
+    : null;
+  if (opts.relay ?? true) relay?.start();
 
   return {
     port,
@@ -95,6 +110,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
       hub.changed();
     },
     async close() {
+      await relay?.stop();
       scheduler.stop();
       hub.close();
       server.closeAllConnections();

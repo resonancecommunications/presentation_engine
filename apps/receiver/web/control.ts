@@ -34,6 +34,9 @@ let manifest: LocalManifest | null = null;
 let selectedEvent = load(EVENT_KEY);
 let backoff = 500;
 let operatorInfo: { pin: string; controlUrls: string[] } | null = null;
+interface VerifyFile { fileId: string; displayName: string; required: boolean; status: string; error: string | null }
+let readiness: { eventId: string; ready: boolean; files: VerifyFile[]; at: number } | null = null;
+let verifying = false;
 const pending = new Map<string, { command: Command; sentAt: number; label: string }>();
 
 function load(k: string): string | null {
@@ -358,6 +361,51 @@ function programCard(s: ReceiverState) {
   return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:8px" }, h("div", { class: "spread" }, h("h2", {}, "Program"), events.length > 1 ? picker : null), ...body);
 }
 
+async function runReadiness() {
+  if (!selectedEvent || verifying) return;
+  verifying = true;
+  render();
+  try {
+    const res = await fetch(`/api/events/${selectedEvent}/verify`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    const data = (await res.json()) as { ready?: boolean; files?: VerifyFile[]; error?: string };
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    readiness = { eventId: selectedEvent, ready: !!data.ready, files: data.files ?? [], at: Date.now() };
+  } catch (err) {
+    toast(`Readiness check failed: ${(err as Error).message}`);
+  } finally {
+    verifying = false;
+    render();
+  }
+}
+
+/** Local, offline readiness: every file re-hashed + viewer + screens. */
+function readinessCard(s: ReceiverState) {
+  if (!selectedEvent) return null;
+  const r = readiness?.eventId === selectedEvent ? readiness : null;
+  const d = s.display;
+  const rows: [boolean | null, string][] = [
+    [d.connected, d.connected ? "Presentation viewer running" : "Presentation viewer not running"],
+    [d.connected ? !d.needsInteraction : null, d.needsInteraction ? "Display needs one click to enable sound" : "Sound / autoplay allowed"],
+    [d.screens ? d.screens.some((x) => x.presentation && !x.primary) : null, d.screens ? (d.screens.some((x) => x.presentation && !x.primary) ? "External display in use" : "No external display detected") : "External display: unknown (browser mode)"],
+  ];
+  const problems = r?.files.filter((f) => f.status !== "synced") ?? [];
+  const ready = r ? r.ready && d.connected : null;
+  return h(
+    "div",
+    { class: "card", style: "display:flex;flex-direction:column;gap:8px" },
+    h(
+      "div",
+      { class: "spread" },
+      h("h2", {}, "Readiness"),
+      h("button", { disabled: verifying, onclick: () => void runReadiness() }, verifying ? "Checking files…" : r ? "Check again" : "Check readiness"),
+    ),
+    ready === null ? h("div", { class: "muted small" }, "Verifies every file on this computer against its checksum (works offline).") : h("div", { class: "now-title", style: `color:var(${ready ? "--ok" : "--danger"})` }, ready ? "✓ Ready to start" : "✗ Not ready"),
+    ...rows.map(([ok, text]) => h("div", { class: "small" }, h("span", { class: `dot ${ok === null ? "warn" : ok ? "on" : ""}` }), text)),
+    r ? h("div", { class: "small" }, h("span", { class: `dot ${problems.length ? "" : "on"}` }), problems.length ? `${problems.length} file problem(s):` : `All ${r.files.length} files present and verified`) : null,
+    ...problems.map((f) => h("div", { class: "small muted", style: "padding-left:16px" }, `${f.displayName}: ${f.status}${f.required ? "" : " (not assigned to an item)"}`)),
+  );
+}
+
 function operatorCard() {
   if (!operator || !operatorInfo) return null;
   return h(
@@ -387,6 +435,7 @@ function render() {
     holdingCard(state),
     nowShowing(state),
     programCard(state),
+    readinessCard(state) ?? "",
     h("div", { class: "row" }, h("button", { onclick: () => confirm("Unpair this device?") && unpair() }, "Unpair this device")),
   );
 }

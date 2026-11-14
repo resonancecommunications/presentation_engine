@@ -1,8 +1,28 @@
-import type { LocalEventSummary, ReceiverState } from "@resonance/shared";
+import { constants } from "node:fs";
+import { access, mkdir, statfs } from "node:fs/promises";
+import type { LocalEventSummary, ReceiverState, ReceiverStorage } from "@resonance/shared";
 import { LocalStore, statOrNull } from "../localStore.ts";
 import type { PlatformClient } from "../platformClient.ts";
-import { syncEvent } from "../sync.ts";
+import { reportVerification, syncEvent, verifyEvent, type VerifyResult } from "../sync.ts";
 import { RECEIVER_VERSION } from "../version.ts";
+
+/** Free/total space and writability of the local event storage. */
+export async function storageInfo(dataDir: string): Promise<ReceiverStorage> {
+  let writable = false;
+  try {
+    await mkdir(dataDir, { recursive: true });
+    await access(dataDir, constants.W_OK);
+    writable = true;
+  } catch {
+    writable = false;
+  }
+  try {
+    const s = await statfs(dataDir);
+    return { dataDir, writable, freeBytes: Number(s.bavail) * Number(s.bsize), totalBytes: Number(s.blocks) * Number(s.bsize) };
+  } catch {
+    return { dataDir, writable, freeBytes: null, totalBytes: null };
+  }
+}
 
 /**
  * Background work while the receiver runs:
@@ -14,6 +34,10 @@ import { RECEIVER_VERSION } from "../version.ts";
 export class Scheduler {
   private timers: NodeJS.Timeout[] = [];
   private syncing: Promise<void> | null = null;
+  /** Serialises sync / verify work so two jobs never touch an event folder at once. */
+  private chain: Promise<unknown> = Promise.resolve();
+  private nudgeTimer: NodeJS.Timeout | null = null;
+  private lastBeat = 0;
 
   constructor(
     private readonly state: ReceiverState,
@@ -35,11 +59,54 @@ export class Scheduler {
   stop(): void {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    if (this.nudgeTimer) clearTimeout(this.nudgeTimer);
+  }
+
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn, fn);
+    this.chain = run.catch(() => {});
+    return run;
+  }
+
+  /** One event, on request (relay task). */
+  syncOne(eventId: string): Promise<void> {
+    if (!this.client) return Promise.resolve();
+    const client = this.client;
+    return this.exclusive(async () => {
+      await syncEvent(client, this.store, eventId);
+      await this.refreshSummaries();
+      this.changed();
+      void this.heartbeat();
+    });
+  }
+
+  /** Full SHA-256 verification of an event's local files; reported to the platform when online. */
+  verify(eventId: string): Promise<VerifyResult> {
+    return this.exclusive(async () => {
+      const result = await verifyEvent(this.store, eventId);
+      await this.refreshSummaries();
+      this.changed();
+      if (this.client) {
+        await reportVerification(this.client, this.store, eventId).catch(() => {});
+        void this.heartbeat();
+      }
+      return result;
+    });
+  }
+
+  /** Heartbeat soon after a state change (throttled), so the workspace shows what is on screen. */
+  nudgeHeartbeat(): void {
+    if (!this.client || this.nudgeTimer) return;
+    const wait = Math.max(0, 1500 - (Date.now() - this.lastBeat));
+    this.nudgeTimer = setTimeout(() => {
+      this.nudgeTimer = null;
+      void this.heartbeat();
+    }, wait);
   }
 
   /** Syncs all assigned events; concurrent calls share the running sync. */
   syncAll(): Promise<void> {
-    this.syncing ??= this.runSync().finally(() => (this.syncing = null));
+    this.syncing ??= this.exclusive(() => this.runSync()).finally(() => (this.syncing = null));
     return this.syncing;
   }
 
@@ -74,6 +141,7 @@ export class Scheduler {
 
   async heartbeat(): Promise<void> {
     if (!this.client) return;
+    this.lastBeat = Date.now();
     const s = this.state;
     try {
       await this.client.heartbeat({
@@ -82,6 +150,7 @@ export class Scheduler {
         status: {
           display: { connected: s.display.connected, needsInteraction: s.display.needsInteraction, screens: s.display.screens },
           current: s.current && {
+            fileId: s.current.fileId,
             name: s.current.name,
             category: s.current.category,
             playback: s.current.playback,
@@ -91,6 +160,7 @@ export class Scheduler {
           holding: s.holding,
           events: s.events,
           controllers: s.controllers,
+          storage: await storageInfo(this.store.dataDir),
         },
       });
       if (!s.receiver.platformOnline) {

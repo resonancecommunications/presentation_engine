@@ -25,12 +25,14 @@ import { isLoopback } from "./net.ts";
  * ids (client retries) are answered from a cache instead of executing twice.
  */
 
+type Ack = Extract<ServerMessage, { type: "ack" }>;
+/** Where an ack goes: a tablet's WebSocket or the platform relay. */
+type Reply = (ack: Ack) => void;
+
 interface Pending {
-  controller: WebSocket;
+  reply: Reply;
   timer: NodeJS.Timeout;
 }
-
-type Ack = Extract<ServerMessage, { type: "ack" }>;
 
 const HELLO_TIMEOUT_MS = 5000;
 const ACK_CACHE = 500;
@@ -116,10 +118,17 @@ export class Hub {
     const cached = this.acks.get(id);
     if (cached) return send(ws, cached);
     if (this.pending.has(id)) return; // already in flight; its ack will follow
-    await this.execute(ws, id, command);
+    await this.execute((ack) => send(ws, ack), id, command);
   }
 
-  private async execute(controller: WebSocket, id: string, command: Command) {
+  /** Executes a command that arrived through the platform relay. */
+  executeRemote(id: string, command: Command): Promise<{ ok: boolean; error: string | null }> {
+    const cached = this.acks.get(id);
+    if (cached) return Promise.resolve({ ok: cached.ok, error: cached.error });
+    return new Promise((resolve) => void this.execute((ack) => resolve({ ok: ack.ok, error: ack.error }), id, command));
+  }
+
+  private async execute(controller: Reply, id: string, command: Command) {
     // Holding screen state lives on the receiver so a reconnecting display restores it.
     if (command.type === "SHOW_HOLDING_SCREEN") {
       this.state.holding = { active: true, message: command.message?.trim() || null };
@@ -151,7 +160,7 @@ export class Hub {
       const p = this.pending.get(id);
       if (p) this.finish(id, p, false, "Display did not respond in time");
     }, this.commandTimeoutMs);
-    this.pending.set(id, { controller, timer });
+    this.pending.set(id, { reply: controller, timer });
     send(this.display, { type: "execute", id, command, ...extra });
   }
 
@@ -172,14 +181,14 @@ export class Hub {
   private finish(id: string, p: Pending, ok: boolean, error: string | null) {
     clearTimeout(p.timer);
     this.pending.delete(id);
-    this.reply(p.controller, id, ok, error);
+    this.reply(p.reply, id, ok, error);
   }
 
-  private reply(controller: WebSocket, id: string, ok: boolean, error: string | null) {
+  private reply(reply: Reply, id: string, ok: boolean, error: string | null) {
     const ack: Ack = { type: "ack", id, ok, error };
     this.acks.set(id, ack);
     if (this.acks.size > ACK_CACHE) this.acks.delete(this.acks.keys().next().value!);
-    send(controller, ack);
+    reply(ack);
   }
 
   /** Throttled state broadcast to controllers (video position updates are frequent). */
