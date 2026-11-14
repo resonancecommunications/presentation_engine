@@ -1,0 +1,229 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { LocalStore } from "../src/localStore.ts";
+import { defaultWebDir, startReceiver, type ReceiverHandle } from "../src/service/index.ts";
+import { buildWeb } from "../src/service/webBuild.ts";
+import { isLoopback } from "../src/service/net.ts";
+import { Client, writeLocalEvent } from "./helpers.ts";
+
+let r: ReceiverHandle;
+let base: string;
+let wsUrl: string;
+let store: LocalStore;
+let fx: Awaited<ReturnType<typeof writeLocalEvent>>;
+
+beforeAll(async () => {
+  await buildWeb(defaultWebDir());
+}, 60_000);
+
+beforeEach(async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "resonance-service-"));
+  store = new LocalStore(dataDir);
+  fx = await writeLocalEvent(
+    store,
+    [
+      { name: "agenda.pdf", category: "document", mimeType: "application/pdf", content: Buffer.from("%PDF-1.4 fixture") },
+      { name: "a.png", category: "image", mimeType: "image/png", content: Buffer.from("png-a") },
+      { name: "b.png", category: "image", mimeType: "image/png", content: Buffer.from("png-b") },
+      { name: "missing.mp4", category: "video", mimeType: "video/mp4", content: Buffer.from("x"), status: "missing" },
+      { name: "clip.mp4", category: "video", mimeType: "video/mp4", content: Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256)) },
+    ],
+    [{ title: "Gallery", fileIndexes: [1, 2, 0] }],
+  );
+  r = await startReceiver({ dataDir, host: "127.0.0.1", port: 0, buildWeb: false, commandTimeoutMs: 400 });
+  base = r.localUrl;
+  wsUrl = `ws://127.0.0.1:${r.port}/ws`;
+});
+
+afterEach(async () => {
+  await r.close();
+});
+
+async function pair(): Promise<string> {
+  const res = await fetch(`${base}/api/pair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pin: r.pairing.pin, name: "Test tablet" }),
+  });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { token: string }).token;
+}
+
+async function controller(token?: string) {
+  const c = await Client.open(wsUrl, { type: "hello", role: "controller", token: token ?? (await pair()) });
+  await c.next("welcome");
+  return c;
+}
+
+async function display() {
+  const d = await Client.open(wsUrl, { type: "hello", role: "display" });
+  await d.next("welcome");
+  return d;
+}
+
+describe("pairing and access", () => {
+  it("exchanges the PIN for a token and rejects wrong PINs", async () => {
+    const wrong = await fetch(`${base}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pin: r.pairing.pin === "000000" ? "111111" : "000000" }),
+    });
+    expect(wrong.status).toBe(401);
+    const token = await pair();
+    expect(token).toMatch(/^rctl_/);
+
+    expect((await fetch(`${base}/api/state`)).status).toBe(401);
+    const ok = await fetch(`${base}/api/state`, { headers: { authorization: `Bearer ${token}` } });
+    expect(ok.status).toBe(200);
+    const ev = await fetch(`${base}/api/events/${fx.eventId}`, { headers: { authorization: `Bearer ${token}` } });
+    expect(((await ev.json()) as { event: { title: string } }).event.title).toBe("Fixture Event");
+  });
+
+  it("rate limits PIN guessing", async () => {
+    let last = 0;
+    for (let i = 0; i < 7; i++) {
+      last = (await fetch(`${base}/api/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin: "999999" }) })).status;
+    }
+    expect(last).toBe(429);
+  });
+
+  it("closes controller sockets with an invalid token", async () => {
+    const c = await Client.open(wsUrl, { type: "hello", role: "controller", token: "rctl_forged" });
+    expect(await c.closed).toBe(4003);
+  });
+
+  it("rejects WebSocket connections from another origin", async () => {
+    await expect(Client.open(wsUrl, { type: "hello", role: "display" }, { origin: "http://evil.example" })).rejects.toThrow(/403/);
+  });
+
+  it("treats only loopback addresses as local", () => {
+    expect(isLoopback("127.0.0.1")).toBe(true);
+    expect(isLoopback("::ffff:127.0.0.1")).toBe(true);
+    expect(isLoopback("192.168.1.20")).toBe(false);
+  });
+
+  it("serves the display page and verified files with byte ranges", async () => {
+    expect((await fetch(`${base}/display`)).status).toBe(200);
+    expect((await fetch(`${base}/control`)).status).toBe(200);
+    const clip = fx.fileIds[4]!;
+    const part = await fetch(`${base}/files/${fx.eventId}/${clip}`, { headers: { range: "bytes=10-19" } });
+    expect(part.status).toBe(206);
+    expect(Buffer.from(await part.arrayBuffer())).toEqual(Buffer.from(Array.from({ length: 10 }, (_, i) => i + 10)));
+    expect((await fetch(`${base}/files/${fx.eventId}/${fx.fileIds[3]}`)).status).toBe(404); // not synced
+  });
+
+  it("gives the operator console the PIN only with a token", async () => {
+    expect((await fetch(`${base}/api/operator`)).status).toBe(401);
+    const token = await r.pairing.issue("Operator console");
+    const res = await fetch(`${base}/api/operator`, { headers: { authorization: `Bearer ${token}` } });
+    expect(((await res.json()) as { pin: string }).pin).toBe(r.pairing.pin);
+  });
+});
+
+describe("command routing", () => {
+  it("fails fast when no display is connected", async () => {
+    const c = await controller();
+    c.send({ type: "command", id: "c1", command: { type: "NEXT" } });
+    expect(await c.next("ack")).toMatchObject({ id: "c1", ok: false, error: expect.stringMatching(/No display/) });
+  });
+
+  it("resolves OPEN_FILE to the verified local file, forwards it and acks after the display executes", async () => {
+    const c = await controller();
+    const d = await display();
+    c.send({ type: "command", id: "open1", command: { type: "OPEN_FILE", eventId: fx.eventId, fileId: fx.fileIds[1], itemId: fx.itemIds[0] } });
+    const exec = await d.next("execute");
+    expect(exec.file).toMatchObject({ name: "a.png", category: "image", url: `/files/${fx.eventId}/${fx.fileIds[1]}` });
+    // slideshow playlist = the item's images, in item order
+    expect(exec.playlist!.map((f) => f.name)).toEqual(["a.png", "b.png"]);
+    expect(exec.event).toEqual({ id: fx.eventId, title: "Fixture Event" });
+
+    d.send({
+      type: "status",
+      current: { eventId: fx.eventId, fileId: fx.fileIds[1], itemId: fx.itemIds[0], name: "a.png", category: "image", page: 1, pageCount: 2, playback: "paused", position: null, duration: null, volume: null, zoom: "fit", error: null },
+    });
+    d.send({ type: "result", id: "open1", ok: true });
+    expect(await c.next("ack")).toEqual({ type: "ack", id: "open1", ok: true, error: null });
+    const st = await c.next("state", (m) => m.state.current !== null);
+    expect(st.state.current).toMatchObject({ name: "a.png", page: 1, pageCount: 2 });
+    expect(r.state.display.connected).toBe(true);
+  });
+
+  it("refuses files that are not verified locally without bothering the display", async () => {
+    const c = await controller();
+    const d = await display();
+    c.send({ type: "command", id: "m1", command: { type: "OPEN_FILE", eventId: fx.eventId, fileId: fx.fileIds[3] } });
+    expect(await c.next("ack")).toMatchObject({ ok: false, error: expect.stringMatching(/not available locally/) });
+    await expect(d.next("execute", () => true, 300)).rejects.toThrow(/timeout/);
+  });
+
+  it("passes display errors back and times out silent displays", async () => {
+    const c = await controller();
+    const d = await display();
+    c.send({ type: "command", id: "n1", command: { type: "NEXT" } });
+    await d.next("execute");
+    d.send({ type: "result", id: "n1", ok: false, error: "Already on the last page" });
+    expect(await c.next("ack")).toMatchObject({ ok: false, error: "Already on the last page" });
+
+    c.send({ type: "command", id: "n2", command: { type: "NEXT" } });
+    await d.next("execute");
+    expect(await c.next("ack", () => true, 2000)).toMatchObject({ id: "n2", ok: false, error: expect.stringMatching(/did not respond/) });
+  });
+
+  it("executes a retried command id only once", async () => {
+    const c = await controller();
+    const d = await display();
+    c.send({ type: "command", id: "dup", command: { type: "PAUSE" } });
+    c.send({ type: "command", id: "dup", command: { type: "PAUSE" } });
+    await d.next("execute");
+    d.send({ type: "result", id: "dup", ok: true });
+    await c.next("ack");
+    c.send({ type: "command", id: "dup", command: { type: "PAUSE" } });
+    expect(await c.next("ack")).toMatchObject({ id: "dup", ok: true });
+    await expect(d.next("execute", () => true, 300)).rejects.toThrow(/timeout/);
+  });
+
+  it("validates commands", async () => {
+    const c = await controller();
+    c.send({ type: "command", id: "bad", command: { type: "SET_VOLUME", volume: 7 } });
+    expect(await c.next("ack")).toMatchObject({ id: "bad", ok: false, error: expect.stringMatching(/Invalid command/) });
+    c.send({ type: "command", id: "bad2", command: { type: "LAUNCH_ROCKETS" } });
+    expect(await c.next("ack")).toMatchObject({ id: "bad2", ok: false });
+  });
+
+  it("keeps the holding screen on the receiver so a reconnecting display restores it", async () => {
+    const c = await controller();
+    c.send({ type: "command", id: "h1", command: { type: "SHOW_HOLDING_SCREEN", message: "Back in 5" } });
+    expect(await c.next("ack")).toMatchObject({ ok: false, error: expect.stringMatching(/when it reconnects/) });
+    expect(r.state.holding).toEqual({ active: true, message: "Back in 5" });
+    const d = await Client.open(wsUrl, { type: "hello", role: "display" });
+    const welcome = await d.next("welcome");
+    expect(welcome.state.holding).toEqual({ active: true, message: "Back in 5" });
+
+    c.send({ type: "command", id: "h2", command: { type: "RETURN_TO_EVENT" } });
+    await d.next("execute");
+    d.send({ type: "result", id: "h2", ok: true });
+    expect(await c.next("ack", (a) => a.id === "h2")).toMatchObject({ ok: true });
+    expect(r.state.holding.active).toBe(false);
+  });
+
+  it("fails in-flight commands when the display disconnects, and replaces older displays", async () => {
+    const c = await controller();
+    const d1 = await display();
+    const d2 = await display();
+    expect(await d1.closed).toBe(4002);
+    c.send({ type: "command", id: "x1", command: { type: "PLAY" } });
+    await d2.next("execute");
+    d2.close();
+    expect(await c.next("ack")).toMatchObject({ id: "x1", ok: false, error: "Display disconnected" });
+    const st = await c.next("state", (m) => !m.state.display.connected);
+    expect(st.state.current).toBeNull();
+  });
+
+  it("lists local events with readiness", async () => {
+    expect(r.state.events).toEqual([
+      expect.objectContaining({ id: fx.eventId, totalFiles: 5, syncedFiles: 4, ready: false }),
+    ]);
+  });
+});

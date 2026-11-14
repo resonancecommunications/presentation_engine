@@ -1,0 +1,144 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { WebSocketServer } from "ws";
+import { z } from "zod";
+import type { Hub } from "./hub.ts";
+import type { LocalStore } from "../localStore.ts";
+import { AttemptLimiter, type PairingStore } from "./pairing.ts";
+import { resolveLocalFile, sendFile } from "./localFiles.ts";
+import { isLoopback } from "./net.ts";
+
+/**
+ * Receiver HTTP server (venue LAN):
+ *   GET  /control            tablet / operator control app
+ *   GET  /display            fullscreen viewer (this computer only)
+ *   GET  /assets/<file>      bundled web assets
+ *   POST /api/pair           { pin, name } -> { token }
+ *   GET  /api/state          controller token
+ *   GET  /api/operator       PIN + LAN URLs, controller token from this computer only
+ *   GET  /api/events/:id     local event (items + files + local status), controller token
+ *   GET  /files/:event/:file verified local file, this computer only (the viewer)
+ *   WS   /ws                 control channel
+ */
+
+const ASSETS: Record<string, string> = {
+  "display.js": "text/javascript; charset=utf-8",
+  "control.js": "text/javascript; charset=utf-8",
+  "styles.css": "text/css; charset=utf-8",
+  "pdf.worker.min.mjs": "text/javascript; charset=utf-8",
+};
+const UUID = /^[0-9a-f-]{36}$/i;
+const pairSchema = z.object({ pin: z.string().regex(/^\d{6}$/), name: z.string().max(80).optional() });
+
+export function createReceiverServer(opts: {
+  hub: Hub;
+  store: LocalStore;
+  pairing: PairingStore;
+  webDir: string;
+  controlUrls: () => string[];
+}): Server {
+  const { hub, store, pairing, webDir } = opts;
+  const limiter = new AttemptLimiter(5, 60_000);
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+
+  const json = (res: ServerResponse, status: number, data: unknown) =>
+    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(data));
+  const bearer = (req: IncomingMessage) => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
+
+  async function page(res: ServerResponse, name: string) {
+    const html = await readFile(path.join(webDir, name));
+    res
+      .writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        // Viewer embeds uploaded web content in sandboxed iframes served from this origin.
+        "content-security-policy":
+          "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; frame-src 'self'",
+        "x-content-type-options": "nosniff",
+      })
+      .end(html);
+  }
+
+  async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const c of req) {
+      size += (c as Buffer).length;
+      if (size > limit) throw new Error("body too large");
+      chunks.push(c as Buffer);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
+  }
+
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? "/", "http://receiver");
+      const p = url.pathname;
+      if (req.method === "GET" && (p === "/" || p === "/control")) return p === "/" ? res.writeHead(302, { location: "/control" }).end() : page(res, "control.html");
+      if (req.method === "GET" && p === "/display") {
+        if (!isLoopback(req.socket.remoteAddress)) return res.writeHead(403).end("The display runs on the presentation computer only");
+        return page(res, "display.html");
+      }
+      if (req.method === "GET" && p.startsWith("/assets/")) {
+        const name = p.slice("/assets/".length);
+        const type = ASSETS[name];
+        if (!type) return res.writeHead(404).end();
+        return res.writeHead(200, { "content-type": type, "cache-control": "no-cache" }).end(await readFile(path.join(webDir, name)));
+      }
+      if (req.method === "POST" && p === "/api/pair") {
+        const ip = req.socket.remoteAddress ?? "?";
+        if (limiter.hit(ip)) return json(res, 429, { error: "Too many attempts. Wait a minute and try again." });
+        const body = pairSchema.safeParse(await readBody(req).catch(() => null));
+        if (!body.success) return json(res, 400, { error: "Enter the 6-digit PIN shown on the presentation computer" });
+        const token = await pairing.pair(body.data.pin, body.data.name ?? "Tablet");
+        if (!token) return json(res, 401, { error: "Incorrect PIN" });
+        return json(res, 200, { token });
+      }
+      if (p.startsWith("/api/")) {
+        if (!pairing.verify(bearer(req))) return json(res, 401, { error: "Not paired" });
+        if (req.method === "GET" && p === "/api/state") return json(res, 200, hub.state);
+        // Operator console on this computer: PIN + addresses for pairing tablets.
+        if (req.method === "GET" && p === "/api/operator") {
+          if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { error: "Operator console only" });
+          return json(res, 200, { pin: pairing.pin, controlUrls: opts.controlUrls() });
+        }
+        const m = /^\/api\/events\/([^/]+)$/.exec(p);
+        if (req.method === "GET" && m && UUID.test(m[1]!)) {
+          const manifest = await store.readManifest(m[1]!).catch(() => null);
+          if (!manifest) return json(res, 404, { error: "Event not stored on this computer" });
+          return json(res, 200, manifest);
+        }
+        return json(res, 404, { error: "Not found" });
+      }
+      const fm = /^\/files\/([^/]+)\/([^/]+)$/.exec(p);
+      if ((req.method === "GET" || req.method === "HEAD") && fm && UUID.test(fm[1]!) && UUID.test(fm[2]!)) {
+        if (!isLoopback(req.socket.remoteAddress)) return res.writeHead(403).end();
+        try {
+          const { path: filePath, file } = await resolveLocalFile(store, fm[1]!, fm[2]!, null);
+          return sendFile(req, res, filePath, file.mimeType);
+        } catch (err) {
+          return res.writeHead(404, { "content-type": "text/plain" }).end((err as Error).message);
+        }
+      }
+      res.writeHead(404).end();
+    } catch (err) {
+      if (!res.headersSent) res.writeHead(500).end();
+      console.error("[receiver] request failed", err);
+    }
+  });
+
+  server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url ?? "/", "http://receiver");
+    const origin = req.headers.origin;
+    // Browsers always send Origin; it must be this receiver (prevents cross-site WebSocket hijacking).
+    if (url.pathname !== "/ws" || (origin && new URL(origin).host !== req.headers.host)) {
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      return socket.destroy();
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => hub.handleConnection(ws, req));
+  });
+
+  server.on("close", () => wss.close());
+  return server;
+}

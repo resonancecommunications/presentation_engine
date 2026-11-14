@@ -1,0 +1,185 @@
+import { z } from "zod";
+import { FILE_CATEGORIES } from "./files.ts";
+
+/**
+ * Presentation control protocol (WebSocket over the venue LAN).
+ *
+ *   controller (tablet / operator console) ──► receiver ──► display (fullscreen viewer)
+ *
+ * Every command carries a client-generated id. The receiver validates it,
+ * resolves files to verified local copies, forwards it to the display and
+ * acknowledges the controller only after the display executed it (or with an
+ * error / timeout). Re-sent ids are answered from a cache, so retries after a
+ * dropped connection are safe.
+ */
+
+export const COMMAND_TYPES = [
+  "OPEN_FILE",
+  "CLOSE_FILE",
+  "PLAY",
+  "PAUSE",
+  "RESUME",
+  "STOP",
+  "NEXT",
+  "PREVIOUS",
+  "SEEK",
+  "SET_VOLUME",
+  "SET_ZOOM",
+  "SHOW_HOLDING_SCREEN",
+  "RETURN_TO_EVENT",
+] as const;
+export type CommandType = (typeof COMMAND_TYPES)[number];
+
+export const commandSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("OPEN_FILE"),
+    eventId: z.uuid(),
+    fileId: z.uuid(),
+    /** Program item the file is opened for; enables image slideshows across the item's images. */
+    itemId: z.uuid().optional(),
+    autoplay: z.boolean().optional(),
+  }),
+  z.object({ type: z.literal("CLOSE_FILE") }),
+  z.object({
+    type: z.literal("PLAY"),
+    /** Image slideshow interval in seconds. */
+    intervalSeconds: z.number().min(1).max(600).optional(),
+  }),
+  z.object({ type: z.literal("PAUSE") }),
+  z.object({ type: z.literal("RESUME") }),
+  z.object({ type: z.literal("STOP") }),
+  z.object({ type: z.literal("NEXT") }),
+  z.object({ type: z.literal("PREVIOUS") }),
+  z.object({
+    type: z.literal("SEEK"),
+    /** Seconds for audio/video; 1-based page / slide / image number for paged content. */
+    position: z.number().min(0),
+  }),
+  z.object({ type: z.literal("SET_VOLUME"), volume: z.number().min(0).max(1) }),
+  z.object({ type: z.literal("SET_ZOOM"), zoom: z.union([z.literal("fit"), z.number().min(0.1).max(8)]) }),
+  z.object({ type: z.literal("SHOW_HOLDING_SCREEN"), message: z.string().max(200).optional() }),
+  z.object({ type: z.literal("RETURN_TO_EVENT") }),
+]);
+export type Command = z.infer<typeof commandSchema>;
+
+export const PLAYBACK_STATES = ["idle", "loading", "playing", "paused", "stopped", "ended", "error"] as const;
+export type PlaybackState = (typeof PLAYBACK_STATES)[number];
+
+/** What the display reports about the content it shows. */
+export const displayContentSchema = z.object({
+  eventId: z.uuid(),
+  fileId: z.uuid(),
+  itemId: z.uuid().nullable(),
+  name: z.string(),
+  category: z.enum(FILE_CATEGORIES),
+  /** 1-based current page / slide / image (paged content only). */
+  page: z.number().int().nullable(),
+  pageCount: z.number().int().nullable(),
+  playback: z.enum(PLAYBACK_STATES),
+  /** Seconds (media only). */
+  position: z.number().nullable(),
+  duration: z.number().nullable(),
+  volume: z.number().nullable(),
+  zoom: z.union([z.literal("fit"), z.number()]).nullable(),
+  error: z.string().nullable(),
+});
+export type DisplayContent = z.infer<typeof displayContentSchema>;
+
+export const screenInfoSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  width: z.number(),
+  height: z.number(),
+  primary: z.boolean(),
+  /** The screen the presentation window is on. */
+  presentation: z.boolean(),
+});
+export type ScreenInfo = z.infer<typeof screenInfoSchema>;
+
+export interface LocalEventSummary {
+  id: string;
+  title: string;
+  startsAt: string;
+  revision: string;
+  syncedAt: string;
+  totalFiles: number;
+  syncedFiles: number;
+  /** All files assigned to program items are present and verified. */
+  ready: boolean;
+}
+
+export interface ReceiverState {
+  receiver: {
+    version: string;
+    deviceName: string | null;
+    /** Platform reachable at the last attempt. */
+    platformOnline: boolean;
+    lastSyncAt: string | null;
+    syncing: boolean;
+    syncError: string | null;
+  };
+  display: {
+    connected: boolean;
+    /** Known screens (Electron shell only; null in plain-browser mode). */
+    screens: ScreenInfo[] | null;
+    /** Browser blocked autoplay with sound; an operator must click the display once. */
+    needsInteraction: boolean;
+  };
+  current: DisplayContent | null;
+  holding: { active: boolean; message: string | null };
+  events: LocalEventSummary[];
+  controllers: number;
+}
+
+// ------------------------------------------------------------------ messages
+
+export const clientHelloSchema = z.discriminatedUnion("role", [
+  z.object({ type: z.literal("hello"), role: z.literal("controller"), token: z.string().min(1).max(200) }),
+  z.object({ type: z.literal("hello"), role: z.literal("display") }),
+]);
+
+export const controllerMessageSchema = z.object({
+  type: z.literal("command"),
+  id: z.string().min(1).max(64),
+  command: commandSchema,
+});
+
+export const displayMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("result"), id: z.string(), ok: z.boolean(), error: z.string().nullable().optional() }),
+  z.object({
+    type: z.literal("status"),
+    current: displayContentSchema.nullable(),
+    needsInteraction: z.boolean().optional(),
+  }),
+]);
+
+/** File details the receiver attaches when telling the display to open something. */
+export interface ResolvedFile {
+  eventId: string;
+  fileId: string;
+  itemId: string | null;
+  name: string;
+  category: (typeof FILE_CATEGORIES)[number];
+  mimeType: string;
+  /** Receiver-relative URL of the verified local copy. */
+  url: string;
+}
+
+export type ServerMessage =
+  | { type: "welcome"; role: "controller" | "display"; state: ReceiverState }
+  | { type: "state"; state: ReceiverState }
+  | { type: "ack"; id: string; ok: boolean; error: string | null }
+  | {
+      type: "execute";
+      id: string;
+      command: Command;
+      /** OPEN_FILE: the file, plus the item's other images for slideshows. */
+      file?: ResolvedFile;
+      playlist?: ResolvedFile[];
+      event?: { id: string; title: string };
+    }
+  | { type: "error"; message: string };
+
+/** How long the receiver waits for the display to execute a command. */
+export const COMMAND_TIMEOUT_MS = 8000;
+export const RECEIVER_DEFAULT_PORT = 7420;

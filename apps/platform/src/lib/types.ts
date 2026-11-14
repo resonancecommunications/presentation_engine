@@ -89,12 +89,29 @@ export interface DeviceRow {
   lastSeenAt: string | null;
   lastIp: string | null;
   revokedAt: string | null;
+  controlUrls: string[] | null;
+  appVersion: string | null;
+  lastStatus: ReceiverStatusSnapshot | null;
+}
+
+/** Status snapshot a receiver sends with its heartbeat. */
+export interface ReceiverStatusSnapshot {
+  display?: { connected: boolean; needsInteraction: boolean; screens: { label: string; primary: boolean; presentation: boolean }[] | null };
+  current?: { name: string; category: string; playback: string; page: number | null; pageCount: number | null } | null;
+  holding?: { active: boolean; message: string | null };
+  events?: { id: string; title: string; totalFiles: number; syncedFiles: number; ready: boolean; syncedAt: string }[];
+  controllers?: number;
+}
+
+export interface EventDeviceRow extends DeviceRow {
+  online: boolean;
 }
 
 export interface Workspace {
   event: EventRow;
   items: ItemRow[];
   files: FileRow[];
+  devices: EventDeviceRow[];
   timeline: TimelineSummary;
   serverTime: string;
 }

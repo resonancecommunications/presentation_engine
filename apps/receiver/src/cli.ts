@@ -7,11 +7,14 @@
  *   sync <eventId>            download / verify all event files
  *   verify <eventId> [--report]  offline integrity check (optionally report to platform)
  *   events                    list events stored on this computer
+ *   serve [--port 7420]       run the receiver: LAN control server, display, auto-sync
+ *   pin [--reset]             show / regenerate the tablet pairing PIN (--reset also unpairs all tablets)
  */
 import { defaultDataDir, loadConfig, loadDataDir, saveConfig } from "./config.ts";
 import { LocalStore } from "./localStore.ts";
 import { PlatformClient } from "./platformClient.ts";
 import { reportVerification, syncEvent, verifyEvent } from "./sync.ts";
+import { PairingStore } from "./service/pairing.ts";
 
 function arg(args: string[], name: string): string | undefined {
   const i = args.indexOf(`--${name}`);
@@ -104,11 +107,48 @@ async function main(argv: string[]): Promise<number> {
       }
       return r.ready ? 0 : 2;
     }
+    case "serve": {
+      const { startReceiver } = await import("./service/index.ts");
+      const port = Number(arg(args, "port") ?? 7420);
+      let platform: { url: string; token: string; deviceName: string | null } | undefined;
+      let dataDir: string;
+      try {
+        const config = await loadConfig();
+        const me = await new PlatformClient(config.platformUrl, config.deviceToken).whoAmI().catch(() => null);
+        platform = { url: config.platformUrl, token: config.deviceToken, deviceName: me?.device.name ?? null };
+        dataDir = config.dataDir;
+        if (!me) console.log("Platform not reachable — starting in offline mode with local files (will keep retrying).");
+      } catch {
+        dataDir = await loadDataDir();
+        console.log("Receiver not configured with the platform — running offline with local files only.");
+      }
+      const r = await startReceiver({ dataDir, platform, port });
+      console.log(`\nResonance receiver ${r.state.receiver.version} running`);
+      console.log(`  Display (open fullscreen on the projector): ${r.localUrl}/display`);
+      for (const u of r.controlUrls()) console.log(`  Tablet control: ${u}`);
+      console.log(`  Pairing PIN: ${r.pairing.pin}`);
+      console.log(`  Local storage: ${dataDir}\n`);
+      await new Promise<void>((resolve) => {
+        process.once("SIGINT", resolve);
+        process.once("SIGTERM", resolve);
+      });
+      await r.close();
+      return 0;
+    }
+    case "pin": {
+      const pairing = await PairingStore.open(await loadDataDir());
+      if (args.includes("--reset")) {
+        await pairing.revokeAll();
+        console.log("All tablets unpaired.");
+      }
+      console.log(`Pairing PIN: ${pairing.pin}`);
+      return 0;
+    }
     default:
       console.log(
-        "Usage: resonance-receiver <configure|status|sync|verify|events>\n" +
+        "Usage: resonance-receiver <configure|status|sync|verify|events|serve|pin>\n" +
           "  configure --url <platform-url> --token <device-token> [--data-dir <dir>]\n" +
-          "  status\n  sync <eventId>\n  verify <eventId> [--report]\n  events",
+          "  status\n  sync <eventId>\n  verify <eventId> [--report]\n  events\n  serve [--port 7420]\n  pin [--reset]",
       );
       return cmd ? 1 : 0;
   }

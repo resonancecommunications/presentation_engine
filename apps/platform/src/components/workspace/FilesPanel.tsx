@@ -31,6 +31,7 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
   const [jobs, setJobs] = useState<UploadJob[]>([]);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Sync badges only for computers assigned to this event.
   const activeDevices = devices.filter((d) => !d.revokedAt);
 
   function start(url: string, file: File) {

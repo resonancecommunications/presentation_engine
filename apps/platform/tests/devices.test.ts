@@ -10,6 +10,10 @@ import { GET as deviceMe } from "@/app/api/devices/me/route";
 import { POST as syncReport } from "@/app/api/devices/sync-report/route";
 import { GET as listEvents } from "@/app/api/events/route";
 import { POST as uploadVersion } from "@/app/api/files/[fileId]/versions/route";
+import { GET as eventDevices, PUT as assignDevices } from "@/app/api/events/[id]/devices/route";
+import { GET as myEvents } from "@/app/api/devices/me/events/route";
+import { POST as heartbeat } from "@/app/api/devices/heartbeat/route";
+import { GET as workspace } from "@/app/api/events/[id]/route";
 import { call, createUserAndLogin, SAMPLES, setupTestDb } from "./helpers";
 
 let db: Db;
@@ -46,6 +50,12 @@ async function register(name = "Stage PC") {
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
+async function assign(ids: string[], event = eventId) {
+  const res = await call(assignDevices, { method: "PUT", body: { deviceIds: ids }, params: { id: event }, cookie: coord });
+  expect(res.status).toBe(200);
+  return res.data.devices;
+}
+
 describe("device registration", () => {
   it("only admins register devices; the token is shown once and authenticates the device", async () => {
     expect((await call(createDevice, { body: { name: "X" }, cookie: coord })).status).toBe(403);
@@ -65,6 +75,7 @@ describe("device registration", () => {
     expect((await call(deviceMe, { headers: bearer("rdev_nope") })).status).toBe(401);
     expect((await call(deviceMe, {})).status).toBe(401);
     const { device, token } = await register();
+    await assign([device.id]);
     const rev = await call(patchDevice, { method: "PATCH", body: { revoked: true }, params: { id: device.id }, cookie: admin });
     expect(rev.status).toBe(200);
     expect((await call(deviceMe, { headers: bearer(token) })).status).toBe(401);
@@ -72,7 +83,8 @@ describe("device registration", () => {
   });
 
   it("limits devices to receiver endpoints", async () => {
-    const { token } = await register();
+    const { device, token } = await register();
+    await assign([device.id]);
     expect((await call(manifest, { params: { id: eventId }, headers: bearer(token) })).status).toBe(200);
     expect((await call(content, { params: { fileId }, headers: bearer(token) })).status).toBe(200);
     // coordinator-only endpoints do not accept device tokens
@@ -84,6 +96,7 @@ describe("device registration", () => {
 describe("sync reports", () => {
   it("records per-device file status and exposes it with the files", async () => {
     const { device, token } = await register();
+    await assign([device.id]);
     const res = await call(syncReport, {
       body: {
         eventId,
@@ -125,5 +138,51 @@ describe("sync reports", () => {
   it("is device-only", async () => {
     const res = await call(syncReport, { body: { eventId, revision: "x", files: [] }, cookie: coord });
     expect(res.status).toBe(401);
+  });
+});
+
+describe("event assignment", () => {
+  it("restricts manifest, content and sync reports to assigned events", async () => {
+    const { device, token } = await register();
+    const h = bearer(token);
+    expect((await call(manifest, { params: { id: eventId }, headers: h })).status).toBe(403);
+    expect((await call(content, { params: { fileId }, headers: h })).status).toBe(403);
+    const report = { eventId, revision: "x", files: [{ fileId, version: 1, status: "synced" }] };
+    expect((await call(syncReport, { body: report, headers: h })).status).toBe(403);
+    expect((await call(myEvents, { headers: h })).data.events).toEqual([]);
+
+    const assigned = await assign([device.id]);
+    expect(assigned.map((d: { id: string }) => d.id)).toEqual([device.id]);
+    expect((await call(manifest, { params: { id: eventId }, headers: h })).status).toBe(200);
+    expect((await call(content, { params: { fileId }, headers: h })).status).toBe(200);
+    expect((await call(syncReport, { body: report, headers: h })).status).toBe(200);
+    const mine = await call(myEvents, { headers: h });
+    expect(mine.data.events).toEqual([expect.objectContaining({ id: eventId, title: "Gala" })]);
+
+    await assign([]);
+    expect((await call(manifest, { params: { id: eventId }, headers: h })).status).toBe(403);
+  });
+
+  it("rejects revoked or unknown devices in assignments", async () => {
+    const { device } = await register();
+    await call(patchDevice, { method: "PATCH", body: { revoked: true }, params: { id: device.id }, cookie: admin });
+    const res = await call(assignDevices, { method: "PUT", body: { deviceIds: [device.id] }, params: { id: eventId }, cookie: coord });
+    expect(res.status).toBe(422);
+  });
+
+  it("records heartbeats and shows assigned devices as online in the workspace", async () => {
+    const { device, token } = await register();
+    await assign([device.id]);
+    const hb = await call(heartbeat, {
+      body: { appVersion: "0.1.0", controlUrls: ["http://192.168.1.20:7420/control"], status: { display: { connected: true } } },
+      headers: bearer(token),
+    });
+    expect(hb.status).toBe(200);
+    const ws = await call(workspace, { params: { id: eventId }, cookie: coord });
+    expect(ws.data.devices).toEqual([
+      expect.objectContaining({ id: device.id, online: true, controlUrls: ["http://192.168.1.20:7420/control"], appVersion: "0.1.0" }),
+    ]);
+    const list = await call(eventDevices, { params: { id: eventId }, cookie: coord });
+    expect(list.data.devices[0].lastStatus).toEqual({ display: { connected: true } });
   });
 });

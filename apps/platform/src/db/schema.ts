@@ -185,8 +185,28 @@ export const devices = pgTable(
     lastSeenAt: ts("last_seen_at"),
     lastIp: text("last_ip"),
     revokedAt: ts("revoked_at"),
+    /** LAN URLs where the receiver's live-control page is reachable (from heartbeat). */
+    controlUrls: jsonb("control_urls").$type<string[]>(),
+    appVersion: text("app_version"),
+    /** Last status snapshot reported by the receiver (displays, current content, readiness). */
+    lastStatus: jsonb("last_status").$type<Record<string, unknown>>(),
   },
   (t) => [uniqueIndex("devices_token_hash_unique").on(t.tokenHash)],
+);
+
+/** Which presentation computers serve which events. Devices only see assigned events. */
+export const eventDevices = pgTable(
+  "event_devices",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => devices.id, { onDelete: "cascade" }),
+    assignedAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.deviceId] }), index("event_devices_device_idx").on(t.deviceId)],
 );
 
 /** Latest reported local state of each file on each device. */

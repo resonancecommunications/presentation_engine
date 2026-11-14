@@ -3,21 +3,34 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Resonance Presentation Receiver — runs on the presentation computer",
-  "bin": { "resonance-receiver": "./src/cli.ts" },
+  "description": "Resonance Presentation Receiver \u2014 runs on the presentation computer",
+  "bin": {
+    "resonance-receiver": "./src/cli.ts"
+  },
   "scripts": {
     "cli": "tsx src/cli.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
+    "build:web": "tsx scripts/build-web.ts",
+    "build:electron": "esbuild electron/main.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/electron/main.cjs --external:electron --external:esbuild --external:bufferutil --external:utf-8-validate --log-level=warning --log-override:empty-import-meta=silent",
+    "build": "pnpm build:web && pnpm build:electron",
+    "app": "pnpm build && tsx scripts/launch-app.ts"
   },
   "dependencies": {
     "@resonance/shared": "workspace:*",
+    "esbuild": "0.28.2",
+    "pdfjs-dist": "6.5.438",
+    "ws": "8.23.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24",
+    "@types/ws": "8.18.2",
+    "electron": "45.3.2",
+    "playwright-core": "1.65.1",
     "tsx": "^4",
     "typescript": "5.9.3",
     "vitest": "^5.1.0"
-  }
+  },
+  "main": "dist/electron/main.cjs"
 }

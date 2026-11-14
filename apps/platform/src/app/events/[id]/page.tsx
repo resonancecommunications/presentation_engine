@@ -13,6 +13,7 @@ import { fmtDate, fmtDateTime, fmtDelta, fmtTime, toLocalInput } from "@/lib/for
 import type { ActivityRow, DeviceRow, EventRow, Workspace } from "@/lib/types";
 import { ProgramList } from "@/components/workspace/ProgramList";
 import { FilesPanel } from "@/components/workspace/FilesPanel";
+import { PresentationPanel } from "@/components/workspace/PresentationPanel";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 
 /** Server refresh interval (keeps multiple devices consistent until live push exists). */
@@ -20,7 +21,7 @@ const POLL_MS = 10_000;
 /** Local clock tick for delay calculations. */
 const TICK_MS = 15_000;
 
-type Tab = "program" | "files" | "details" | "activity";
+type Tab = "program" | "files" | "presentation" | "details" | "activity";
 
 const TRANSITION_LABELS: Partial<Record<`${EventStatus}>${EventStatus}`, string>> = {
   "draft>in_preparation": "Start preparation",
@@ -99,13 +100,15 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
       <LiveSummary ws={ws} timeline={timeline} />
 
       <div className="tabs" role="tablist">
-        {(["program", "files", "details", "activity"] as const).map((t) => (
+        {(["program", "files", "presentation", "details", "activity"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
             {t === "program"
               ? `Program (${items.length})`
               : t === "files"
                 ? `Files (${ws.files.length})`
-                : t === "details"
+                : t === "presentation"
+                  ? `Presentation${ws.devices.some((d) => d.online) ? " ●" : ""}`
+                  : t === "details"
                   ? "Details"
                   : "Activity"}
           </button>
@@ -129,7 +132,18 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           eventId={event.id}
           files={ws.files}
           items={items}
-          devices={devices}
+          devices={ws.devices}
+          readOnly={readOnly}
+          onChanged={load}
+          onError={setError}
+        />
+      )}
+      {tab === "presentation" && (
+        <PresentationPanel
+          eventId={event.id}
+          assigned={ws.devices}
+          allDevices={devices}
+          files={ws.files}
           readOnly={readOnly}
           onChanged={load}
           onError={setError}
@@ -293,6 +307,7 @@ const ACTION_LABELS: Record<string, string> = {
   "file.version_uploaded": "New file version",
   "file.renamed": "File renamed",
   "file.deleted": "File deleted",
+  "event.devices_changed": "Presentation computers changed",
 };
 
 function describe(a: ActivityRow): string {

@@ -1,0 +1,135 @@
+import type { LocalEventSummary, ReceiverState } from "@resonance/shared";
+import { LocalStore, statOrNull } from "../localStore.ts";
+import type { PlatformClient } from "../platformClient.ts";
+import { syncEvent } from "../sync.ts";
+import { RECEIVER_VERSION } from "../version.ts";
+
+/**
+ * Background work while the receiver runs:
+ *  - sync every assigned event periodically (and at start-up) when online
+ *  - heartbeat to the platform (control URLs + status snapshot)
+ * Everything tolerates being offline; local copies are never touched when the
+ * platform is unreachable.
+ */
+export class Scheduler {
+  private timers: NodeJS.Timeout[] = [];
+  private syncing: Promise<void> | null = null;
+
+  constructor(
+    private readonly state: ReceiverState,
+    private readonly store: LocalStore,
+    private readonly client: PlatformClient | null,
+    private readonly changed: () => void,
+    private readonly opts: { syncIntervalMs: number; heartbeatMs: number; controlUrls: () => string[] },
+  ) {}
+
+  async start(): Promise<void> {
+    await this.refreshSummaries();
+    if (!this.client) return;
+    void this.heartbeat();
+    void this.syncAll();
+    this.timers.push(setInterval(() => void this.syncAll(), this.opts.syncIntervalMs));
+    this.timers.push(setInterval(() => void this.heartbeat(), this.opts.heartbeatMs));
+  }
+
+  stop(): void {
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+  }
+
+  /** Syncs all assigned events; concurrent calls share the running sync. */
+  syncAll(): Promise<void> {
+    this.syncing ??= this.runSync().finally(() => (this.syncing = null));
+    return this.syncing;
+  }
+
+  private async runSync() {
+    if (!this.client) return;
+    this.state.receiver.syncing = true;
+    this.changed();
+    try {
+      const events = await this.client.listMyEvents();
+      this.state.receiver.platformOnline = true;
+      const errors: string[] = [];
+      for (const e of events) {
+        try {
+          const r = await syncEvent(this.client, this.store, e.id);
+          if (r.failed) errors.push(`${e.title}: ${r.failed} file(s) failed`);
+        } catch (err) {
+          errors.push(`${e.title}: ${(err as Error).message}`);
+        }
+      }
+      this.state.receiver.syncError = errors.length ? errors.join("; ") : null;
+      this.state.receiver.lastSyncAt = new Date().toISOString();
+    } catch (err) {
+      this.state.receiver.platformOnline = false;
+      this.state.receiver.syncError = (err as Error).message;
+    } finally {
+      this.state.receiver.syncing = false;
+      await this.refreshSummaries();
+      this.changed();
+      void this.heartbeat(); // let the platform see fresh readiness right away
+    }
+  }
+
+  async heartbeat(): Promise<void> {
+    if (!this.client) return;
+    const s = this.state;
+    try {
+      await this.client.heartbeat({
+        appVersion: RECEIVER_VERSION,
+        controlUrls: this.opts.controlUrls(),
+        status: {
+          display: { connected: s.display.connected, needsInteraction: s.display.needsInteraction, screens: s.display.screens },
+          current: s.current && {
+            name: s.current.name,
+            category: s.current.category,
+            playback: s.current.playback,
+            page: s.current.page,
+            pageCount: s.current.pageCount,
+          },
+          holding: s.holding,
+          events: s.events,
+          controllers: s.controllers,
+        },
+      });
+      if (!s.receiver.platformOnline) {
+        s.receiver.platformOnline = true;
+        this.changed();
+      }
+    } catch {
+      if (s.receiver.platformOnline) {
+        s.receiver.platformOnline = false;
+        this.changed();
+      }
+    }
+  }
+
+  /** Quick readiness summary from local manifests (existence + size; full hashing is `verify`). */
+  async refreshSummaries(): Promise<void> {
+    const manifests = await this.store.listEvents();
+    const out: LocalEventSummary[] = [];
+    for (const m of manifests) {
+      let synced = 0;
+      let ready = true;
+      for (const f of m.files) {
+        const local = m.local.files[f.fileId];
+        const st = await statOrNull(this.store.filePath(m.event.id, f));
+        const ok = local?.status === "synced" && st?.size === f.sizeBytes;
+        if (ok) synced++;
+        else if (f.required) ready = false;
+      }
+      out.push({
+        id: m.event.id,
+        title: m.event.title,
+        startsAt: m.event.startsAt,
+        revision: m.revision,
+        syncedAt: m.local.syncedAt,
+        totalFiles: m.files.length,
+        syncedFiles: synced,
+        ready,
+      });
+    }
+    this.state.events = out;
+  }
+}

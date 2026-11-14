@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-11-14 (session 2)_
+_Last updated: 2026-11-14 (session 3)_
 
 ## Completed
 
@@ -31,6 +31,34 @@ _Last updated: 2026-11-14 (session 2)_
 - [x] UI: Files tab (drag-and-drop, progress, versions, rename, delete, per-device sync
       badges), file assignment in the item editor, Devices admin page
 
+### Phase 3 — Presentation receiver
+- [x] Devices assigned to events; device access restricted to assigned events
+- [x] Receiver service (`serve`): auto-sync of assigned events (5 min), heartbeat (30 s + after sync)
+- [x] LAN control server: PIN pairing, controller tokens, loopback-only display and files,
+      origin-checked WebSocket
+- [x] Command protocol with acks, timeouts, retry de-duplication, receiver-held holding state
+- [x] Fullscreen viewer with renderers: PDF (PDF.js, page nav, zoom/fit), images (zoom,
+      slideshow over the item's images), video & audio (play/pause/resume/stop/seek/volume,
+      ±10 s), uploaded HTML (sandboxed); idle and holding screens; audio continues under holding
+- [x] Tablet live-control app (served by the receiver): status, program with files,
+      transport controls, seek/volume, zoom, holding screen, reconnect + retry
+- [x] Electron shell (Windows/macOS): presentation window on the external display,
+      hot-plug, operator console with PIN, display-sleep blocking, autoplay
+- [x] Platform Presentation tab: assignment, online/readiness/display/now-showing, live-control link
+
+## Verification (session 3)
+
+- `pnpm test`: **101 tests** — shared 12, platform 49, receiver 40 (sync 13, service
+  protocol 16, real-Chrome viewer + tablet UI 11)
+- Viewer screenshots inspected: PDF fit-to-screen, holding screen, video, tablet UI.
+  This caught a real bug (the slideshow reported the first image's name after Next) — fixed.
+- `scripts/smoke.sh` against a production build: Phases 1–2 plus unassigned-device refusal,
+  assignment, `receiver serve` auto-sync + heartbeat visible in the workspace, PIN pairing — passes
+- Electron app launched (hidden windows): display window connects, built-in screen detected,
+  operator console paired
+- **Not yet done:** a run on a real Windows machine, with a real external projector, and on a
+  physical tablet. The Electron code is cross-platform, but has only been run on macOS.
+
 ## Verification (session 2)
 
 - `pnpm test`: **71 tests** — shared 12, platform 46 (API tests on fresh PostgreSQL),
@@ -45,11 +73,9 @@ _Last updated: 2026-11-14 (session 2)_
 
 ## Next up
 
-- Phase 3 — receiver runtime: long-running service, LAN WebSocket command channel
-  (tablet ↔ receiver, acks, auth), fullscreen viewer window on the external display,
-  periodic auto-sync, connection status in the workspace
-- Phase 4 — renderers: PDF.js, video/audio, images/slideshow, web content;
-  PowerPoint rendering approach (needs a decision before Phase 4)
+- Phase 4 — in-browser PowerPoint renderer (decided: web renderer, no animations/transitions
+  for now), ZIP web packages and live URLs, renderer polish
+- Installers: electron-builder for Windows (.exe) and macOS (.dmg), code signing, auto-start
 - Phase 5 — remote controls in the workspace, checklists, readiness check
   (built on `verify` + device sync status)
 - Phase 6 — offline PWA, IndexedDB queue, sync + conflict resolution
@@ -59,9 +85,13 @@ _Last updated: 2026-11-14 (session 2)_
 
 - Multi-device updates arrive by polling (10 s), not push.
 - Login rate limiter is in-memory (single server instance assumed).
-- Any registered device can fetch any event's manifest/files (no per-event device assignment yet).
 - Web content as a live URL (not an uploaded HTML/ZIP) is not supported yet.
 - Uploaded files are stored only on the platform server's disk; no off-site backup yet.
-- Receiver runs via `tsx` from the repository; no packaged installer yet.
+- Receiver runs from the repository (`pnpm app` / `pnpm cli serve`); no packaged installer yet.
+- Live control is plain HTTP on the LAN (PIN-paired tokens, no TLS) — acceptable on a
+  closed venue network; use a dedicated/secured Wi-Fi.
+- In plain-browser mode, autoplay with sound needs one click on the display (Electron mode does not).
+- Coordinator item status updates (start/complete) still go through the platform; offline
+  status recording arrives with Phase 6.
 - Deleting a file does not remove copies already synced to receivers until their next sync.
 - Times display in the device time zone; no per-event venue time zone.

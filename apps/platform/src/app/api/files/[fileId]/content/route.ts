@@ -3,6 +3,7 @@ import { route } from "@/server/http";
 import { AppError } from "@/server/errors";
 import { getStorage } from "@/server/storage/storage";
 import { getVersionForDownload } from "@/server/services/files";
+import { assertDeviceAssigned } from "@/server/services/devices";
 
 /**
  * Streams a file version. Supports single byte ranges (video seeking in
@@ -10,11 +11,12 @@ import { getVersionForDownload } from "@/server/services/files";
  * Content is always served as an attachment inside a CSP sandbox so uploaded
  * HTML/SVG can never run script on the platform origin.
  */
-export const GET = route<{ fileId: string }>("user_or_device", async ({ req, db, params }) => {
+export const GET = route<{ fileId: string }>("user_or_device", async ({ req, db, params, device }) => {
   const url = new URL(req.url);
   const versionParam = url.searchParams.get("version");
   const version = versionParam ? z.coerce.number().int().min(1).parse(versionParam) : undefined;
-  const { version: v } = await getVersionForDownload(db, z.uuid().parse(params.fileId), version);
+  const { file, version: v } = await getVersionForDownload(db, z.uuid().parse(params.fileId), version);
+  if (device) await assertDeviceAssigned(db, device.id, file.eventId);
 
   const storage = getStorage();
   const size = await storage.size(v.storageKey);

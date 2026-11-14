@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import type { SyncReport } from "@resonance/shared";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import type { DeviceEvent, Heartbeat, SyncReport } from "@resonance/shared";
 import type { Db } from "@/db/client";
-import { deviceFileStatus, devices, eventFiles } from "@/db/schema";
-import { invalidState, notFound } from "@/server/errors";
+import { deviceFileStatus, devices, eventDevices, eventFiles, events } from "@/db/schema";
+import { forbidden, invalidState, notFound } from "@/server/errors";
+import { logActivity } from "./activity";
 import type { SessionUser } from "@/server/auth/session";
-import { getEvent } from "./events";
+import { assertEditable, getEvent } from "./events";
 
 /**
  * Presentation computers authenticate as devices, not users. An admin
@@ -28,7 +29,13 @@ const publicColumns = {
   lastSeenAt: devices.lastSeenAt,
   lastIp: devices.lastIp,
   revokedAt: devices.revokedAt,
+  controlUrls: devices.controlUrls,
+  appVersion: devices.appVersion,
+  lastStatus: devices.lastStatus,
 };
+
+/** A device counts as online if it sent a heartbeat within this window. */
+export const ONLINE_WINDOW_MS = 2 * 60 * 1000;
 
 export async function createDevice(db: Db, user: SessionUser, name: string) {
   const token = TOKEN_PREFIX + randomBytes(32).toString("base64url");
@@ -71,9 +78,76 @@ export async function authenticateDevice(db: Db, token: string, ip: string | nul
   return { id: d.id, name: d.name };
 }
 
+/** Throws unless the device is assigned to the event. Unknown events look the same (no probing). */
+export async function assertDeviceAssigned(db: Db, deviceId: string, eventId: string): Promise<void> {
+  const [row] = await db
+    .select({ eventId: eventDevices.eventId })
+    .from(eventDevices)
+    .where(and(eq(eventDevices.deviceId, deviceId), eq(eventDevices.eventId, eventId)));
+  if (!row) throw forbidden("This device is not assigned to the event");
+}
+
+/** Events assigned to a device (archived events excluded). */
+export async function listDeviceEvents(db: Db, deviceId: string): Promise<DeviceEvent[]> {
+  const rows = await db
+    .select({ id: events.id, title: events.title, startsAt: events.startsAt, endsAt: events.endsAt, status: events.status })
+    .from(eventDevices)
+    .innerJoin(events, eq(events.id, eventDevices.eventId))
+    .where(and(eq(eventDevices.deviceId, deviceId), ne(events.status, "archived")))
+    .orderBy(asc(events.startsAt));
+  return rows.map((r) => ({ ...r, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString() }));
+}
+
+/** Devices assigned to an event, with online state. */
+export async function listEventDevices(db: Db, eventId: string) {
+  const rows = await db
+    .select(publicColumns)
+    .from(eventDevices)
+    .innerJoin(devices, eq(devices.id, eventDevices.deviceId))
+    .where(eq(eventDevices.eventId, eventId))
+    .orderBy(asc(devices.name));
+  const now = Date.now();
+  return rows.map((d) => ({
+    ...d,
+    online: !d.revokedAt && !!d.lastSeenAt && now - d.lastSeenAt.getTime() < ONLINE_WINDOW_MS,
+  }));
+}
+
+export async function setEventDevices(db: Db, user: SessionUser, eventId: string, deviceIds: string[]) {
+  assertEditable(await getEvent(db, eventId));
+  const unique = [...new Set(deviceIds)];
+  if (unique.length) {
+    const found = await db
+      .select({ id: devices.id })
+      .from(devices)
+      .where(and(inArray(devices.id, unique), isNull(devices.revokedAt)));
+    if (found.length !== unique.length) throw invalidState("Unknown or revoked device");
+  }
+  await db.transaction(async (tx) => {
+    await tx.delete(eventDevices).where(eq(eventDevices.eventId, eventId));
+    if (unique.length) await tx.insert(eventDevices).values(unique.map((deviceId) => ({ eventId, deviceId })));
+    await logActivity(tx, eventId, user.id, "event.devices_changed", { deviceCount: unique.length });
+  });
+  return listEventDevices(db, eventId);
+}
+
+export async function recordHeartbeat(db: Db, device: DeviceInfo, hb: Heartbeat, ip: string | null) {
+  await db
+    .update(devices)
+    .set({
+      lastSeenAt: new Date(),
+      lastIp: ip,
+      controlUrls: hb.controlUrls,
+      appVersion: hb.appVersion,
+      lastStatus: hb.status ?? null,
+    })
+    .where(eq(devices.id, device.id));
+}
+
 /** Upserts the device's reported local state for files of one event. */
 export async function recordSyncReport(db: Db, device: DeviceInfo, report: SyncReport) {
   await getEvent(db, report.eventId);
+  await assertDeviceAssigned(db, device.id, report.eventId);
   const fileIds = [...new Set(report.files.map((f) => f.fileId))];
   if (fileIds.length === 0) return { recorded: 0 };
   const owned = await db

@@ -1,0 +1,264 @@
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { chromium, type Browser, type Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Command, ReceiverState } from "@resonance/shared";
+import { LocalStore } from "../src/localStore.ts";
+import { defaultWebDir, startReceiver, type ReceiverHandle } from "../src/service/index.ts";
+import { buildWeb } from "../src/service/webBuild.ts";
+import { makePdf, makePng, makeWav } from "./fixtures.ts";
+import { Client, writeLocalEvent } from "./helpers.ts";
+
+/**
+ * End-to-end viewer tests in a real Chromium: the display page renders each
+ * content type and executes commands sent by a controller through the receiver.
+ * Uses the locally installed Chrome (set CHROME_PATH to override); skipped if none.
+ */
+
+const CHROME =
+  process.env.CHROME_PATH ??
+  [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "/usr/bin/google-chrome",
+  ].find((p) => existsSync(p));
+
+const SHOTS = process.env.VIEWER_SCREENSHOTS;
+
+describe.skipIf(!CHROME)("display viewer (real browser)", () => {
+  let browser: Browser;
+  let page: Page;
+  let r: ReceiverHandle;
+  let ctl: Client;
+  let fx: Awaited<ReturnType<typeof writeLocalEvent>>;
+  let n = 0;
+
+  async function cmd(command: Command) {
+    const id = `t${++n}`;
+    ctl.send({ type: "command", id, command });
+    return ctl.next("ack", (a) => a.id === id, 10_000);
+  }
+
+  /** Waits until the receiver's state (as reported by the display) satisfies pred. */
+  async function until(pred: (s: ReceiverState) => boolean, timeoutMs = 8000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (pred(r.state)) return r.state;
+      await new Promise((res) => setTimeout(res, 50));
+    }
+    throw new Error(`state condition not met: ${JSON.stringify(r.state.current)}`);
+  }
+
+  const visible = (sel: string) => page.locator(sel).evaluate((el) => !el.classList.contains("hidden"));
+  const shot = async (name: string) => {
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+  };
+
+  beforeAll(async () => {
+    if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+    await buildWeb(defaultWebDir());
+    browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
+
+    // Record a real 2-second WebM in the browser (no ffmpeg needed).
+    const gen = await browser.newPage();
+    const webmB64 = await gen.evaluate(async () => {
+      const c = document.createElement("canvas");
+      c.width = 320;
+      c.height = 180;
+      const g = c.getContext("2d")!;
+      const rec = new MediaRecorder(c.captureStream(25), { mimeType: "video/webm" });
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => chunks.push(e.data);
+      const done = new Promise((res) => (rec.onstop = res));
+      rec.start(100);
+      const t0 = performance.now();
+      await new Promise<void>((res) => {
+        const tick = () => {
+          const t = performance.now() - t0;
+          g.fillStyle = `hsl(${(t / 10) % 360} 70% 50%)`;
+          g.fillRect(0, 0, 320, 180);
+          if (t < 2200) requestAnimationFrame(tick);
+          else res();
+        };
+        tick();
+      });
+      rec.stop();
+      await done;
+      const buf = new Uint8Array(await new Blob(chunks, { type: "video/webm" }).arrayBuffer());
+      let s = "";
+      for (const b of buf) s += String.fromCharCode(b);
+      return btoa(s);
+    });
+    await gen.close();
+
+    const dataDir = mkdtempSync(path.join(tmpdir(), "resonance-viewer-"));
+    fx = await writeLocalEvent(
+      new LocalStore(dataDir),
+      [
+        { name: "Agenda.pdf", category: "document", mimeType: "application/pdf", content: makePdf(3) },
+        { name: "Blue.png", category: "image", mimeType: "image/png", content: makePng(160, 90, [30, 80, 200]) },
+        { name: "Red.png", category: "image", mimeType: "image/png", content: makePng(160, 90, [200, 40, 40]) },
+        { name: "Intro.webm", category: "video", mimeType: "video/webm", content: Buffer.from(webmB64, "base64") },
+        { name: "Walk-in.wav", category: "audio", mimeType: "audio/wav", content: makeWav(3) },
+        { name: "Welcome.html", category: "web_content", mimeType: "text/html", content: Buffer.from("<!doctype html><h1 id=x>Hello venue</h1>") },
+        { name: "Deck.pptx", category: "presentation", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", content: Buffer.from("PK\u0003\u0004deck") },
+      ],
+      [{ title: "Gallery", fileIndexes: [1, 2] }],
+    );
+    r = await startReceiver({ dataDir, host: "127.0.0.1", port: 0, buildWeb: false });
+    page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    page.on("pageerror", (e) => console.error("[display]", e.message));
+    await page.goto(`${r.localUrl}/display`);
+    await until((s) => s.display.connected);
+    ctl = await Client.open(`ws://127.0.0.1:${r.port}/ws`, { type: "hello", role: "controller", token: await r.pairing.issue("test") });
+    await ctl.next("welcome");
+  }, 90_000);
+
+  afterAll(async () => {
+    ctl?.close();
+    await browser?.close();
+    await r?.close();
+  });
+
+  const ev = () => fx.eventId;
+  const file = (i: number) => fx.fileIds[i]!;
+
+  it("shows the idle screen until something is opened", async () => {
+    expect(await visible("#idle")).toBe(true);
+    expect(await visible("#holding")).toBe(false);
+  });
+
+  it("renders a PDF with page navigation and zoom", async () => {
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(0) })).toMatchObject({ ok: true });
+    await until((s) => s.current?.pageCount === 3 && s.current.page === 1);
+    expect(await page.locator(".pdf-wrap canvas").evaluate((c: HTMLCanvasElement) => c.width > 0 && c.height > 0)).toBe(true);
+    expect(await visible("#idle")).toBe(false);
+    await shot("pdf-page1");
+
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: true });
+    await until((s) => s.current?.page === 2);
+    expect(await cmd({ type: "SEEK", position: 3 })).toMatchObject({ ok: true });
+    await until((s) => s.current?.page === 3);
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: false, error: "Already on the last page" });
+    expect(await cmd({ type: "SET_ZOOM", zoom: 1.5 })).toMatchObject({ ok: true });
+    await until((s) => s.current?.zoom === 1.5);
+    await shot("pdf-page3-zoom");
+    expect(await cmd({ type: "PLAY" })).toMatchObject({ ok: false, error: expect.stringMatching(/not available for PDF/) });
+  });
+
+  it("shows images and runs a slideshow over the item's images", async () => {
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(1), itemId: fx.itemIds[0] })).toMatchObject({ ok: true });
+    await until((s) => s.current?.name === "Blue.png" && s.current.pageCount === 2);
+    expect(await page.locator("#stage img").evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(160);
+    await shot("image-blue");
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: true });
+    await until((s) => s.current?.page === 2 && s.current.name === "Red.png");
+    expect(await cmd({ type: "PLAY", intervalSeconds: 1 })).toMatchObject({ ok: true });
+    await until((s) => s.current?.playback === "playing");
+    await until((s) => s.current?.page === 1, 4000); // advanced (wrapped) automatically
+    expect(await cmd({ type: "PAUSE" })).toMatchObject({ ok: true });
+    await until((s) => s.current?.playback === "paused");
+  });
+
+  it("plays video with pause, seek, volume and stop", async () => {
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(3), autoplay: true })).toMatchObject({ ok: true });
+    await until((s) => s.current?.category === "video" && s.current.playback === "playing");
+    expect(r.state.current!.duration === null || r.state.current!.duration > 1).toBe(true);
+    await shot("video-playing");
+    expect(await cmd({ type: "PAUSE" })).toMatchObject({ ok: true });
+    await until((s) => s.current?.playback === "paused");
+    expect(await cmd({ type: "SEEK", position: 1 })).toMatchObject({ ok: true });
+    await until((s) => Math.abs((s.current?.position ?? 0) - 1) < 0.3);
+    expect(await cmd({ type: "SET_VOLUME", volume: 0.5 })).toMatchObject({ ok: true });
+    await until((s) => s.current?.volume === 0.5);
+    expect(await cmd({ type: "RESUME" })).toMatchObject({ ok: true });
+    await until((s) => s.current?.playback === "playing");
+    expect(await cmd({ type: "STOP" })).toMatchObject({ ok: true });
+    await until((s) => s.current?.playback === "stopped" && s.current.position === 0);
+  });
+
+  it("holding screen covers content and pauses video; return restores it", async () => {
+    await cmd({ type: "PLAY" });
+    await until((s) => s.current?.playback === "playing");
+    expect(await cmd({ type: "SHOW_HOLDING_SCREEN", message: "We will be right back" })).toMatchObject({ ok: true });
+    expect(await visible("#holding")).toBe(true);
+    expect(await page.locator("#holding-message").textContent()).toBe("We will be right back");
+    await until((s) => s.current?.playback === "paused");
+    await shot("holding");
+    expect(await cmd({ type: "RETURN_TO_EVENT" })).toMatchObject({ ok: true });
+    expect(await visible("#holding")).toBe(false);
+  });
+
+  it("keeps audio playing under the holding screen", async () => {
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(4), autoplay: true })).toMatchObject({ ok: true });
+    await until((s) => s.current?.category === "audio" && s.current.playback === "playing");
+    await shot("audio");
+    await cmd({ type: "SHOW_HOLDING_SCREEN" });
+    await new Promise((res) => setTimeout(res, 300));
+    expect(r.state.current?.playback).toBe("playing");
+    await cmd({ type: "RETURN_TO_EVENT" });
+  });
+
+  it("shows uploaded HTML in a sandboxed frame", async () => {
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(5) })).toMatchObject({ ok: true });
+    const frame = page.locator("iframe.web-frame");
+    expect(await frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-pointer-lock");
+    expect(await page.frameLocator("iframe.web-frame").locator("#x").textContent()).toBe("Hello venue");
+  });
+
+  it("reports unsupported PowerPoint honestly and returns to the idle screen", async () => {
+    const ack = await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(6) });
+    expect(ack).toMatchObject({ ok: false, error: expect.stringMatching(/Phase 4/) });
+    expect(await visible("#idle")).toBe(true);
+    await until((s) => s.current === null);
+  });
+
+  it("closes content back to the idle screen", async () => {
+    await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(0) });
+    await until((s) => s.current?.category === "document");
+    expect(await cmd({ type: "CLOSE_FILE" })).toMatchObject({ ok: true });
+    await until((s) => s.current === null);
+    expect(await visible("#idle")).toBe(true);
+    expect(await page.locator("#idle-title").textContent()).toBe("Fixture Event");
+    await shot("idle");
+  });
+
+  it("tablet control app: pair with PIN, open a file, turn pages, holding screen", async () => {
+    const tablet = await browser.newPage({ viewport: { width: 820, height: 1180 } }); // iPad-sized
+    await tablet.goto(`${r.localUrl}/control`);
+    await tablet.fill('input[inputmode="numeric"]', r.pairing.pin);
+    await tablet.fill('input[type="text"]', "Test iPad");
+    await tablet.click('button[type="submit"]');
+    await tablet.getByText("Receiver connected").waitFor();
+    await tablet.getByText("Display ready").waitFor();
+
+    await tablet.getByRole("button", { name: "Blue.png" }).click();
+    await until((s) => s.current?.name === "Blue.png");
+    await tablet.getByRole("button", { name: "Next ▶" }).click();
+    // the slideshow's current image is reported (and highlighted on the tablet)
+    await until((s) => s.current?.name === "Red.png" && s.current.page === 2);
+    await tablet.getByText("Image 2/2").waitFor();
+    await tablet.locator(".file-btn.active", { hasText: "Red.png" }).waitFor();
+    if (SHOTS) await tablet.screenshot({ path: path.join(SHOTS, "control-tablet.png"), fullPage: true });
+
+    await tablet.fill('input[placeholder^="Optional message"]', "Short break");
+    await tablet.getByRole("button", { name: "SHOW HOLDING SCREEN" }).click();
+    await until((s) => s.holding.active && s.holding.message === "Short break");
+    expect(await visible("#holding")).toBe(true);
+    await tablet.getByRole("button", { name: "Return to event" }).click();
+    await until((s) => !s.holding.active);
+
+    // the token survives a reload (stored on the tablet)
+    await tablet.reload();
+    await tablet.getByText("Receiver connected").waitFor();
+    await tablet.close();
+  });
+
+  it("reconnects after the display page reloads", async () => {
+    await page.reload();
+    await until((s) => s.display.connected);
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(1) })).toMatchObject({ ok: true });
+  });
+});

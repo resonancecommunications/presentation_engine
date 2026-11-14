@@ -14,8 +14,9 @@ apps/platform/      Next.js app: central platform, tablet coordinator UI and RES
   drizzle/          SQL migrations (generated, committed)
   tests/            API/integration tests (run against in-memory PostgreSQL)
   scripts/          migrate, seed-admin, smoke test
-apps/receiver/      Presentation receiver (runs on the presentation computer):
-                    event file sync + offline verification CLI — see apps/receiver/README.md
+apps/receiver/      Presentation receiver (presentation computer, Windows/macOS):
+                    sync, LAN live-control server, fullscreen viewer, Electron shell
+                    — see apps/receiver/README.md
 packages/shared/    Domain vocabulary, validation schemas, schedule timing engine,
                     file types and the event manifest contract.
                     Shared by the platform, the coordinator app and the receiver.
@@ -55,6 +56,8 @@ Migrations are applied automatically on first database access
 | `pnpm db:generate --name=<change>` | Generate a migration after editing `src/db/schema.ts` |
 | `pnpm db:migrate` | Apply migrations |
 | `pnpm seed:admin` | Create the initial admin (idempotent) |
+| `pnpm receiver <command>` | Receiver CLI (`serve`, `sync`, `verify`, `pin`, …) |
+| `pnpm receiver:app` | Receiver desktop app (Electron) |
 | `BASE=… EMAIL=… PASSWORD=… apps/platform/scripts/smoke.sh` | End-to-end smoke test against a running server |
 
 ## Using it from a tablet

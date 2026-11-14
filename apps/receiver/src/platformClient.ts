@@ -1,7 +1,7 @@
 import { createWriteStream } from "node:fs";
 import { Readable, Transform, type TransformCallback } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { eventManifestSchema, type EventManifest, type SyncReport } from "@resonance/shared";
+import { deviceEventSchema, eventManifestSchema, type DeviceEvent, type EventManifest, type Heartbeat, type SyncReport } from "@resonance/shared";
 
 /** HTTP client for the central platform, authenticated as a registered device. */
 export class PlatformClient {
@@ -74,6 +74,24 @@ export class PlatformClient {
       createWriteStream(dest, { flags: resumed ? "a" : "w" }),
     );
     return { written, resumed };
+  }
+
+  /** Events this device is assigned to. */
+  async listMyEvents(): Promise<DeviceEvent[]> {
+    const res = await fetch(this.url("api/devices/me/events"), { headers: this.headers(), signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) await this.fail(res, "Could not list assigned events");
+    const data = (await res.json()) as { events: unknown[] };
+    return data.events.map((e) => deviceEventSchema.parse(e));
+  }
+
+  async heartbeat(hb: Heartbeat): Promise<void> {
+    const res = await fetch(this.url("api/devices/heartbeat"), {
+      method: "POST",
+      headers: this.headers({ "content-type": "application/json" }),
+      body: JSON.stringify(hb),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) await this.fail(res, "Heartbeat failed");
   }
 
   async reportSync(report: SyncReport): Promise<void> {

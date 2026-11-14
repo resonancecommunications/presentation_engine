@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Resonance Display</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body class="display">
+  <div id="stage"></div>
+  <div id="idle" class="screen">
+    <div class="brand">RESONANCE</div>
+    <div id="idle-title" class="screen-title"></div>
+  </div>
+  <div id="holding" class="screen hidden">
+    <div class="brand">RESONANCE</div>
+    <div id="holding-message" class="screen-title"></div>
+  </div>
+  <div id="interaction" class="hidden">Click anywhere to enable sound</div>
+  <div id="offline" class="hidden">Reconnecting to receiver…</div>
+  <script type="module" src="/assets/display.js"></script>
+</body>
+</html>

@@ -1,0 +1,176 @@
+import type { Command, DisplayContent, ReceiverState, ResolvedFile, ServerMessage } from "@resonance/shared";
+import { ImageRenderer } from "./renderers/image";
+import { MediaRenderer } from "./renderers/media";
+import { PdfRenderer } from "./renderers/pdf";
+import type { Renderer } from "./renderers/types";
+import { WebRenderer } from "./renderers/web";
+
+/**
+ * Resonance display: the fullscreen window on the projector / LED screen.
+ * Receives commands from the local receiver over WebSocket, renders content
+ * with the matching renderer, and reports results and status back.
+ * Nothing but content, the idle screen and the holding screen is ever shown
+ * to the audience.
+ */
+
+const $ = (id: string) => document.getElementById(id)!;
+const stage = $("stage");
+const idle = $("idle");
+const holding = $("holding");
+
+let ws: WebSocket | null = null;
+let renderer: Renderer | null = null;
+let current: { file: ResolvedFile } | null = null;
+let needsInteraction = false;
+let statusTimer: number | null = null;
+let backoff = 500;
+
+function createRenderer(file: ResolvedFile): Renderer {
+  switch (file.category) {
+    case "image":
+      return new ImageRenderer();
+    case "video":
+      return new MediaRenderer("video");
+    case "audio":
+      return new MediaRenderer("audio");
+    case "document":
+      return new PdfRenderer();
+    case "web_content":
+      return new WebRenderer();
+    case "presentation":
+      throw new Error("PowerPoint rendering is not supported yet — it arrives with the Phase 4 presentation renderer");
+  }
+}
+
+function contentStatus(): DisplayContent | null {
+  if (!current || !renderer) return null;
+  const { showing, ...status } = renderer.status();
+  const f = showing ?? current.file;
+  return { eventId: f.eventId, fileId: f.fileId, itemId: current.file.itemId, name: f.name, category: f.category, ...status };
+}
+
+/** Coalesces status updates (media fires timeupdate several times a second). */
+function reportStatus() {
+  if (statusTimer !== null) return;
+  statusTimer = window.setTimeout(() => {
+    statusTimer = null;
+    send({ type: "status", current: contentStatus(), needsInteraction });
+  }, 100);
+}
+
+function send(msg: unknown) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function showIdle(show: boolean) {
+  idle.classList.toggle("hidden", !show);
+}
+
+function setHolding(active: boolean, message: string | null) {
+  holding.classList.toggle("hidden", !active);
+  $("holding-message").textContent = message ?? "";
+  if (active) renderer?.suspend();
+}
+
+function closeContent() {
+  renderer?.close();
+  renderer = null;
+  current = null;
+  stage.replaceChildren();
+  showIdle(true);
+}
+
+async function execute(msg: Extract<ServerMessage, { type: "execute" }>) {
+  const cmd: Command = msg.command;
+  switch (cmd.type) {
+    case "OPEN_FILE": {
+      closeContent();
+      if (msg.event) $("idle-title").textContent = msg.event.title;
+      const file = msg.file!;
+      const r = createRenderer(file);
+      current = { file };
+      renderer = r;
+      showIdle(false);
+      try {
+        await r.open(file, {
+          stage,
+          playlist: msg.playlist ?? [],
+          autoplay: cmd.autoplay ?? false,
+          onChange: reportStatus,
+          onNeedsInteraction: () => {
+            needsInteraction = true;
+            $("interaction").classList.remove("hidden");
+            reportStatus();
+          },
+        });
+      } catch (err) {
+        // Media autoplay blocked: the file is open and paused; keep it.
+        if (renderer === r && r.status().playback === "paused" && needsInteraction) throw err;
+        closeContent();
+        throw err;
+      }
+      return;
+    }
+    case "CLOSE_FILE":
+      return closeContent();
+    case "SHOW_HOLDING_SCREEN":
+      return setHolding(true, cmd.message?.trim() || null);
+    case "RETURN_TO_EVENT":
+      return setHolding(false, null);
+    default:
+      if (!renderer) throw new Error("Nothing is open on the display");
+      return renderer.command(cmd);
+  }
+}
+
+function applyState(state: ReceiverState) {
+  setHolding(state.holding.active, state.holding.message);
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => {
+    backoff = 500;
+    $("offline").classList.add("hidden");
+    ws!.send(JSON.stringify({ type: "hello", role: "display" }));
+  };
+  ws.onmessage = async (ev) => {
+    const msg = JSON.parse(ev.data as string) as ServerMessage;
+    if (msg.type === "welcome") {
+      applyState(msg.state);
+      reportStatus();
+    } else if (msg.type === "execute") {
+      try {
+        await execute(msg);
+        send({ type: "result", id: msg.id, ok: true });
+      } catch (err) {
+        send({ type: "result", id: msg.id, ok: false, error: (err as Error).message });
+      }
+      reportStatus();
+    }
+  };
+  ws.onclose = () => {
+    $("offline").classList.remove("hidden");
+    setTimeout(connect, backoff);
+    backoff = Math.min(backoff * 2, 5000);
+  };
+}
+
+document.addEventListener("click", () => {
+  if (!needsInteraction) return;
+  needsInteraction = false;
+  $("interaction").classList.add("hidden");
+  reportStatus();
+});
+
+// Keyboard fallback for the local operator (also handy in plain-browser mode).
+document.addEventListener("keydown", (e) => {
+  if (e.key === "f" || e.key === "F11") {
+    e.preventDefault();
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen().catch(() => {});
+  }
+});
+
+connect();

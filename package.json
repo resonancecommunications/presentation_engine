@@ -2,7 +2,9 @@
   "name": "resonance-event-ops",
   "private": true,
   "packageManager": "pnpm@9.15.9",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "pnpm --filter @resonance/platform dev",
     "build": "pnpm --filter @resonance/platform build",
@@ -10,6 +12,14 @@
     "typecheck": "pnpm -r typecheck",
     "db:generate": "pnpm --filter @resonance/platform db:generate",
     "db:migrate": "pnpm --filter @resonance/platform db:migrate",
-    "seed:admin": "pnpm --filter @resonance/platform seed:admin"
+    "seed:admin": "pnpm --filter @resonance/platform seed:admin",
+    "receiver": "pnpm --filter @resonance/receiver cli",
+    "receiver:app": "pnpm --filter @resonance/receiver app"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
   }
 }

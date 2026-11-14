@@ -165,3 +165,22 @@ export type SyncReport = z.infer<typeof syncReportSchema>;
 export const deviceCreateSchema = z.object({ name: z.string().trim().min(1).max(120) });
 export const fileRenameSchema = z.object({ displayName: z.string().trim().min(1).max(255) });
 export const itemFilesSchema = z.object({ fileIds: z.array(z.uuid()).max(200) });
+
+export const eventDevicesSchema = z.object({ deviceIds: z.array(z.uuid()).max(50) });
+
+export const heartbeatSchema = z.object({
+  appVersion: z.string().max(40),
+  controlUrls: z.array(z.string().url().max(200)).max(10),
+  status: z.record(z.string(), z.unknown()).optional(),
+});
+export type Heartbeat = z.infer<typeof heartbeatSchema>;
+
+/** Events a device is assigned to (GET /api/devices/me/events). */
+export const deviceEventSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  startsAt: z.string(),
+  endsAt: z.string(),
+  status: z.string(),
+});
+export type DeviceEvent = z.infer<typeof deviceEventSchema>;

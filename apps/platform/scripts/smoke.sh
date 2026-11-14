@@ -80,6 +80,12 @@ RECV="$(cd "$(dirname "$0")/../../receiver" && pwd)"
 export RESONANCE_CONFIG="$WORK/receiver.json" RESONANCE_DATA_DIR="$WORK/Resonance"
 rx() { (cd "$RECV" && ./node_modules/.bin/tsx src/cli.ts "$@"); }
 rx configure --url "$BASE" --token "$TOKEN" --data-dir "$WORK/Resonance" >/dev/null || fail "receiver configure"
+if rx sync "$EID" > "$WORK/sync.log" 2>&1; then fail "unassigned device must not sync"; fi
+grep -q "not assigned" "$WORK/sync.log" || { cat "$WORK/sync.log"; fail "unassigned error message"; }
+echo "ok  unassigned device refused"
+DEV_ID=$(echo "$DEV" | pyget 'd["device"]["id"]')
+curl -s -o /dev/null -b "$JAR" "${H[@]}" -X PUT -d "{\"deviceIds\":[\"$DEV_ID\"]}" "$BASE/api/events/$EID/devices"
+echo "ok  device assigned to event"
 rx sync "$EID" > "$WORK/sync.log" || { cat "$WORK/sync.log"; fail "receiver sync"; }
 grep -q "Done: 2/2 files ready" "$WORK/sync.log" || { cat "$WORK/sync.log"; fail "sync summary"; }
 LOCAL_VID=$(ls "$WORK/Resonance/Events/$EID/videos/")
@@ -100,5 +106,24 @@ echo "ok  offline verify detects tampering"
 rx sync "$EID" | grep -q "1 downloaded" || fail "repair sync"
 rx verify "$EID" | grep -q "^READY" || fail "verify after repair"
 echo "ok  sync repairs the corrupted file; event READY"
+
+# ---------------------------------------------------------------- Phase 3: receiver service
+rm -rf "$WORK/Resonance/Events"   # prove the service syncs assigned events by itself
+(cd "$RECV" && exec ./node_modules/.bin/tsx src/cli.ts serve --port 7432 > "$WORK/serve.log" 2>&1) &
+SERVE_PID=$!
+trap 'kill $SERVE_PID 2>/dev/null; rm -f "$JAR"; rm -rf "$WORK"' EXIT
+ONLINE=""
+for i in $(seq 1 60); do
+  ONLINE=$(curl -s -b "$JAR" "$BASE/api/events/$EID" | pyget '"yes" if d["devices"] and d["devices"][0]["online"] and (d["devices"][0]["lastStatus"] or {}).get("events") else ""' 2>/dev/null || true)
+  [ "$ONLINE" = yes ] && break; sleep 1
+done
+[ "$ONLINE" = yes ] || { cat "$WORK/serve.log"; fail "receiver heartbeat / auto-sync"; }
+curl -s -b "$JAR" "$BASE/api/events/$EID" | pyget '"ok  workspace: receiver online, control at %s, event ready=%s" % (d["devices"][0]["controlUrls"], [e["ready"] for e in d["devices"][0]["lastStatus"]["events"] if e["id"]==d["event"]["id"]])'
+PIN=$(grep -o "Pairing PIN: [0-9]*" "$WORK/serve.log" | grep -o "[0-9]*$")
+CTL=$(curl -s -H "content-type: application/json" -d "{\"pin\":\"$PIN\",\"name\":\"smoke\"}" http://127.0.0.1:7432/api/pair | pyget 'd["token"]')
+curl -s -H "authorization: Bearer $CTL" "http://127.0.0.1:7432/api/events/$EID" | pyget 'd["event"]["title"]' >/dev/null || fail "paired controller access"
+code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7432/api/state); [ "$code" = 401 ] || fail "unpaired access $code"
+echo "ok  tablet pairing with PIN; unpaired access refused"
+kill $SERVE_PID
 
 echo "SMOKE TEST PASSED"

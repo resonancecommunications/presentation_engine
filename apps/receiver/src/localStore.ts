@@ -124,8 +124,12 @@ export class LocalStore {
         const rel = `${dir}/${name}`;
         const isPartialOfKept = name.endsWith(".partial") && keep.has(rel.slice(0, -".partial".length));
         if (MANAGED_FILE_RE.test(name) && !keep.has(rel) && !isPartialOfKept) {
-          await rm(path.join(this.eventDir(eventId), rel), { force: true });
-          removed.push(rel);
+          try {
+            await rm(path.join(this.eventDir(eventId), rel), { force: true });
+            removed.push(rel);
+          } catch {
+            // e.g. Windows refuses to delete a file the viewer has open; retried next sync.
+          }
         }
       }
     }

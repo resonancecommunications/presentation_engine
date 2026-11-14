@@ -7,17 +7,25 @@
 | Central platform (events, schedules, users, API) | Phase 1 built | `apps/platform` |
 | Coordinator application (tablet UI) | Phase 1 built (online only) | `apps/platform/src/app` |
 | File management (uploads, versions, manifest) | Phase 2 built | `apps/platform` |
-| Presentation receiver | File sync + offline verification built; viewer/LAN control Phase 3 | `apps/receiver` |
+| Presentation receiver | Sync, LAN control service, viewer, Electron shell built (Phase 3) | `apps/receiver` |
 | Shared domain package | Built | `packages/shared` |
 
 ```
-             ┌──────────────── cloud / office server ────────────────┐
-             │ Next.js platform: UI + REST API ── PostgreSQL           │
-             └───────────────▲──────────────────────────▲─────────────┘
-                     HTTPS   │ (online prep + sync)      │ HTTPS (file download, device reg.)
-                             │                           │
-   Tablet (coordinator PWA) ─┴── venue LAN WebSocket ──► Presentation receiver ─► projector
-          [Phase 6: offline]        [Phase 3]               [Phase 3–4]
+             ┌──────────────── cloud / office server ─────────────────┐
+             │ Next.js platform: UI + REST API ── PostgreSQL ── files   │
+             └───────▲───────────────────────────────────▲────────────┘
+          HTTPS      │ planning, schedule,               │ HTTPS: manifest, files,
+          (online)   │ files, status                     │ heartbeat, sync reports
+                     │                                   │
+   Tablet ───────────┘                     Presentation computer (Electron shell)
+     │                                     ┌───────────────────────────────────┐
+     │  http://<ip>:7420/control           │ receiver service (Node)           │
+     └──── venue LAN, WebSocket ─────────► │  · LAN control server + pairing   │
+           (works with no internet)        │  · sync scheduler                 │
+                                           │  · local files (Resonance/Events) │
+                                           │ display window ──► projector / LED│
+                                           │ operator console (laptop screen)  │
+                                           └───────────────────────────────────┘
 ```
 
 The receiver will be deployed independently of the platform. During an event
@@ -150,6 +158,56 @@ delete outdated receiver-managed files (never operator-placed files) → write
 re-hashes everything offline and decides READY when every required file is
 present and intact. This is the base of the Phase 5 readiness check.
 
+### ADR-12 Live control is served by the receiver, not the cloud platform
+A page loaded over HTTPS (the cloud platform) is not allowed to open a plain
+`ws://` connection to a LAN address (mixed content), and LAN devices cannot get
+publicly trusted certificates. So the receiver serves the live-control page at
+`http://<receiver-ip>:7420/control`; the platform's Presentation tab shows the
+receiver's status and links there. This also makes live control independent
+of the internet. Tablets pair once with a 6-digit PIN shown on the
+presentation computer (rate limited, 5 attempts/min/IP) and receive a
+long-lived controller token (hash stored on the receiver). The display page
+and local file URLs accept loopback connections only; WebSocket upgrades must
+come from the receiver's own origin.
+
+### ADR-13 Command protocol with acknowledgements
+`packages/shared/src/protocol.ts`. Controllers send `{ type: "command", id,
+command }`; the receiver validates, resolves `OPEN_FILE` to a **verified**
+local copy (never an unsynced or damaged file), forwards it to the display and
+acks only when the display reports the result — or fails with "No display
+connected" / "Display did not respond" (8 s) / the renderer's message. Ack
+results are cached per id, so a tablet that reconnects and retries never
+executes a command twice. Holding-screen state lives on the receiver, so a
+display that reloads restores it. The display reports content status
+(page/pageCount, playback, position/duration, volume, zoom), which is
+broadcast (throttled) to all controllers.
+
+### ADR-14 Viewer = browser page with modular renderers
+All content is displayed by a web page (per the "everything in the browser"
+decision): `apps/receiver/web/display.ts` with one renderer per category behind
+a common interface (`open / command / status / suspend / close`). Built with
+esbuild into self-contained bundles (PDF.js included) so nothing loads from the
+internet. Uploaded HTML runs in a sandboxed iframe with an opaque origin.
+Current coverage: PDF, images + slideshow, video, audio, HTML. PowerPoint and
+ZIP web packages return an explicit "Phase 4" error.
+
+### ADR-15 Electron shell for Windows and macOS
+Electron provides display enumeration and placement, hot-plug events,
+`powerSaveBlocker`, autoplay policy control and a Chromium that matches the
+browser-based viewer — on both operating systems from one codebase. The shell
+is thin (`apps/receiver/electron/main.ts`): it runs the same receiver service
+in-process and opens two windows. The service also runs without Electron
+(`serve`) for headless use and testing. Packaging into installers
+(electron-builder, code signing) is not done yet.
+
+### ADR-16 Devices are assigned to events
+`event_devices` links presentation computers to events. Device tokens can read
+manifests/files and post sync reports **only** for assigned events (403
+otherwise); `GET /api/devices/me/events` drives the receiver's automatic sync.
+Heartbeats (every 30 s and after each sync) carry the LAN control URLs, app
+version and a status snapshot shown in the workspace; a device is "online" if
+seen within 2 minutes.
+
 ## Data model
 
 - `users` — email (unique, lower-cased), name, scrypt hash, role, is_active
@@ -164,6 +222,7 @@ present and intact. This is the base of the Phase 5 readiness check.
 - `program_item_files` — ordered item ↔ file assignments
 - `devices` — registered presentation computers (token hash, last seen, revoked)
 - `device_file_status` — latest reported state of each file on each device
+- `event_devices` — presentation computers assigned to each event
 
 ## REST API
 
@@ -191,6 +250,9 @@ All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 | GET | `/api/events/:id/manifest` | user **or device** |
 | GET / POST | `/api/devices` | list · register (admin, returns token once) |
 | PATCH | `/api/devices/:id` | `{ revoked: true }` (admin) |
+| GET / PUT | `/api/events/:id/devices` | assigned presentation computers (with online status) |
 | GET | `/api/devices/me` | device only |
+| GET | `/api/devices/me/events` | device only: assigned events |
+| POST | `/api/devices/heartbeat` | device only |
 | POST | `/api/devices/sync-report` | device only |
 | GET | `/api/health` | |
