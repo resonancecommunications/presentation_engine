@@ -1,0 +1,64 @@
+import type { EventStatus, ItemStatus, TimelineSummary, UserRole } from "@resonance/shared";
+
+/** JSON shapes returned by the API (dates arrive as ISO strings). */
+
+export interface Me {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+}
+
+export interface UserRow extends Me {
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface EventRow {
+  id: string;
+  title: string;
+  description: string | null;
+  venue: string | null;
+  startsAt: string;
+  endsAt: string;
+  status: EventStatus;
+  coordinatorId: string | null;
+  coordinatorName: string | null;
+  remarks: string | null;
+  wentLiveAt: string | null;
+  completedAt: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  itemCount?: number;
+}
+
+export interface ItemRow {
+  id: string;
+  eventId: string;
+  title: string;
+  description: string | null;
+  plannedStart: string;
+  durationMinutes: number;
+  status: ItemStatus;
+  actualStart: string | null;
+  actualEnd: string | null;
+  remarks: string | null;
+  displayOrder: number;
+  version: number;
+}
+
+export interface Workspace {
+  event: EventRow;
+  items: ItemRow[];
+  timeline: TimelineSummary;
+  serverTime: string;
+}
+
+export interface ActivityRow {
+  id: string;
+  action: string;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+  userName: string | null;
+}
