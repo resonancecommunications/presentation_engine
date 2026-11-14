@@ -21,6 +21,7 @@ import type { VerifyResult } from "../sync.ts";
  *   GET  /api/operator       PIN + LAN URLs, controller token from this computer only
  *   GET  /api/events/:id     local event (items + files + local status), controller token
  *   POST /api/events/:id/verify  full local readiness verification (hashes files), controller token
+ *   POST /api/sync           sync all assigned events now ("Sync now"), controller token
  *   GET  /files/:event/:file verified local file, this computer only (the viewer)
  *   GET  /web/:event/:file/… extracted ZIP web package, this computer only
  *   WS   /ws                 control channel
@@ -47,6 +48,8 @@ export function createReceiverServer(opts: {
   controlUrls: () => string[];
   /** Full local verification of an event (hashes every file). */
   verify: (eventId: string) => Promise<VerifyResult>;
+  /** Manual "Sync now": syncs every assigned event with the platform. */
+  syncNow: () => Promise<void>;
 }): Server {
   const { hub, store, pairing, webDir } = opts;
   const limiter = new AttemptLimiter(5, 60_000);
@@ -112,6 +115,14 @@ export function createReceiverServer(opts: {
       if (p.startsWith("/api/")) {
         if (!pairing.verify(bearer(req))) return json(res, 401, { error: "Not paired" });
         if (req.method === "GET" && p === "/api/state") return json(res, 200, hub.state);
+        if (req.method === "POST" && p === "/api/sync") {
+          if (!hub.state.receiver.platformConfigured) {
+            return json(res, 409, { error: "This computer is not connected to a platform (offline-only mode)" });
+          }
+          // Runs in the background; progress is visible in the state (syncing, lastSyncAt, syncError).
+          void opts.syncNow();
+          return json(res, 202, { started: true });
+        }
         // Operator console on this computer: PIN + addresses for pairing tablets.
         if (req.method === "GET" && p === "/api/operator") {
           if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { error: "Operator console only" });

@@ -136,6 +136,28 @@ describe.skipIf(!electronPath || !existsSync(electronPath) || process.env.SKIP_E
     await expect.poll(async () => (await views())[0]?.visible, { timeout: 5000 }).toBe(true);
   });
 
+  it("offers manual refresh in the app menu; reloading the display recovers by itself", async () => {
+    const labels = await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items.flatMap((i) => i.submenu?.items.map((s) => s.label) ?? []),
+    );
+    expect(labels).toEqual(expect.arrayContaining(["Sync now", "Reload display window", "Reload operator console", "Toggle display fullscreen"]));
+
+    await app.evaluate(({ Menu }) => {
+      const item = Menu.getApplicationMenu()!.items.flatMap((i) => i.submenu?.items ?? []).find((s) => s.label === "Reload display window")!;
+      item.click();
+    });
+    // The website view that was open is removed with the reload…
+    await expect.poll(async () => (await views()).length, { timeout: 10_000 }).toBe(0);
+    // …and the display reconnects on its own: opening a file works again.
+    let ok = false;
+    for (let i = 0; i < 20 && !ok; i++) {
+      ok = (await cmd({ type: "OPEN_FILE", eventId: fx.eventId, fileId: fx.fileIds[0]! })).ok;
+      if (!ok) await new Promise((r) => setTimeout(r, 500));
+    }
+    expect(ok).toBe(true);
+    await expect.poll(async () => (await views()).length, { timeout: 10_000 }).toBe(1);
+  });
+
   it("removes the view when the file is closed", async () => {
     expect(await cmd({ type: "CLOSE_FILE" })).toMatchObject({ ok: true });
     await expect.poll(async () => (await views()).length, { timeout: 5000 }).toBe(0);

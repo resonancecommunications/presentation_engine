@@ -39,6 +39,12 @@ export interface ReceiverHandle {
   close(): Promise<void>;
 }
 
+/** RESONANCE_SYNC_MINUTES (1–120) sets the periodic sync; default 5 minutes. */
+function syncIntervalFromEnv(): number {
+  const m = Number(process.env.RESONANCE_SYNC_MINUTES);
+  return Number.isFinite(m) && m >= 1 && m <= 120 ? m * 60_000 : 5 * 60_000;
+}
+
 export const defaultWebDir = () => path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../dist/web");
 
 export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHandle> {
@@ -53,6 +59,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     receiver: {
       version: RECEIVER_VERSION,
       deviceName: opts.platform?.deviceName ?? null,
+      platformConfigured: !!opts.platform,
       platformOnline: false,
       lastSyncAt: null,
       syncing: false,
@@ -71,7 +78,15 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     host === "0.0.0.0" ? lanAddresses().map((a) => `http://${a}:${port}/control`) : [`http://${host}:${port}/control`];
   // Created below; the server only calls it on request.
   let scheduler!: Scheduler;
-  const server = createReceiverServer({ hub, store, pairing, webDir, controlUrls, verify: (eventId) => scheduler.verify(eventId) });
+  const server = createReceiverServer({
+    hub,
+    store,
+    pairing,
+    webDir,
+    controlUrls,
+    verify: (eventId) => scheduler.verify(eventId),
+    syncNow: () => scheduler.syncAll(),
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => resolve());
@@ -81,18 +96,20 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
 
   const client = opts.platform ? new PlatformClient(opts.platform.url, opts.platform.token) : null;
   scheduler = new Scheduler(state, store, client, () => hub.changed(), {
-    syncIntervalMs: opts.syncIntervalMs ?? 5 * 60_000,
+    syncIntervalMs: opts.syncIntervalMs ?? syncIntervalFromEnv(),
     heartbeatMs: opts.heartbeatMs ?? 30_000,
     controlUrls,
   });
   await scheduler.start();
   hub.onStateChange = () => scheduler.nudgeHeartbeat();
   const relay = client
-    ? new RelayClient(client, hub, scheduler, (online) => {
+    ? new RelayClient(client, hub, scheduler, (online, recovered) => {
         if (state.receiver.platformOnline !== online) {
           state.receiver.platformOnline = online;
           hub.changed();
         }
+        // Back online after an outage: catch up now instead of at the next periodic sync.
+        if (recovered) void scheduler.syncAll();
       })
     : null;
   if (opts.relay ?? true) relay?.start();

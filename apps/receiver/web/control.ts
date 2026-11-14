@@ -237,6 +237,42 @@ function btn(label: string, command: Command, cls = "", disabled = false) {
   );
 }
 
+async function syncNow() {
+  try {
+    const res = await fetch("/api/sync", { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) toast(data.error ?? `Sync failed (HTTP ${res.status})`);
+  } catch {
+    toast("Could not reach the presentation computer");
+  }
+}
+
+const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "never");
+
+/** Sync with the platform: automatic (on platform changes, on reconnect, periodically) and manual. */
+function syncCard(s: ReceiverState) {
+  const r = s.receiver;
+  if (!r.platformConfigured) {
+    return h("div", { class: "card small muted" }, "Offline-only mode: this presentation computer is not connected to a platform, so it shows the files already stored on it.");
+  }
+  return h(
+    "div",
+    { class: "card spread", "data-testid": "sync-card" },
+    h(
+      "div",
+      { style: "display:flex;flex-direction:column;gap:2px" },
+      h("strong", {}, r.syncing ? "Syncing with the platform…" : `Last synced ${clock(r.lastSyncAt)}`),
+      h(
+        "span",
+        { class: "small muted" },
+        r.platformOnline ? "Updates arrive automatically when files change on the platform." : "Platform unreachable — showing the files already on this computer; syncs when the connection returns.",
+      ),
+      r.syncError ? h("span", { class: "small", style: "color:var(--danger)" }, `Last sync problem: ${r.syncError}`) : null,
+    ),
+    h("button", { disabled: !connected || r.syncing, onclick: () => void syncNow() }, r.syncing ? "Syncing…" : "⟳ Sync now"),
+  );
+}
+
 function statusBar(s: ReceiverState) {
   const d = s.display;
   return h(
@@ -450,6 +486,7 @@ function render() {
   app.replaceChildren(
     h("div", { class: "spread" }, h("h1", {}, "RESONANCE · LIVE"), h("span", { class: "muted small" }, state.receiver.deviceName ?? "")),
     statusBar(state),
+    syncCard(state),
     operatorCard() ?? "",
     holdingCard(state),
     nowShowing(state),

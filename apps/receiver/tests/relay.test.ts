@@ -18,6 +18,7 @@ class FakePlatform {
   reports: SyncReport[] = [];
   heartbeats: Record<string, unknown>[] = [];
   polls = 0;
+  eventListCalls = 0;
   down = false;
   server!: http.Server;
   url = "";
@@ -50,6 +51,7 @@ class FakePlatform {
     const json = (d: unknown) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(d));
     switch (url.pathname) {
       case "/api/devices/me/events":
+        this.eventListCalls++;
         return json({ events: [] });
       case "/api/devices/heartbeat":
         this.heartbeats.push((await this.body(req)).status);
@@ -146,11 +148,24 @@ describe("platform relay", () => {
     await until(() => platform.heartbeats.length > before && (platform.heartbeats.at(-1) as { display?: { connected: boolean } }).display?.connected);
   });
 
-  it("recovers after a platform outage", async () => {
-    await until(() => platform.polls > 0);
+  it("syncs when asked (Sync now) and reports progress in its state", async () => {
+    await until(() => platform.eventListCalls > 0 && !r.state.receiver.syncing); // start-up sync
+    const before = platform.eventListCalls;
+    expect((await fetch(`${r.localUrl}/api/sync`, { method: "POST" })).status).toBe(401);
+    const token = await r.pairing.issue("test");
+    const res = await fetch(`${r.localUrl}/api/sync`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(202);
+    await until(() => platform.eventListCalls > before && !r.state.receiver.syncing && r.state.receiver.lastSyncAt);
+    expect(r.state.receiver.platformConfigured).toBe(true);
+  });
+
+  it("recovers after a platform outage and catches up with a sync right away", async () => {
+    await until(() => platform.polls > 0 && platform.eventListCalls > 0 && !r.state.receiver.syncing);
     platform.down = true;
     await until(() => !r.state.receiver.platformOnline, 5000);
+    const callsWhileDown = platform.eventListCalls;
     platform.down = false;
+    await until(() => platform.eventListCalls > callsWhileDown, 10_000); // not waiting for the 5-minute cycle
     platform.push({ id: "relay-3", kind: "command", command: { type: "NEXT" } });
     await until(() => platform.results.find((x) => x.id === "relay-3"), 10_000);
     expect(r.state.receiver.platformOnline).toBe(true);

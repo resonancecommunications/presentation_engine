@@ -6,7 +6,7 @@ import { ipcMain, session, WebContentsView, type BrowserWindow } from "electron"
  * with all permission requests (camera, location, notifications…) denied and
  * pop-ups opened in place. Driven by the display page through the preload bridge.
  */
-export function installWebView(getWindow: () => BrowserWindow | null): void {
+export function installWebView(getWindow: () => BrowserWindow | null): { close: () => void } {
   let view: WebContentsView | null = null;
   let homeUrl = "";
   const webSession = session.fromPartition("persist:resonance-web");
@@ -113,4 +113,7 @@ export function installWebView(getWindow: () => BrowserWindow | null): void {
     fromDisplay(e);
     close();
   });
+
+  // Called when the display page (re)loads: it no longer knows about an open view.
+  return { close };
 }

@@ -286,6 +286,7 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     await tablet.click('button[type="submit"]');
     await tablet.getByText("Receiver connected").waitFor();
     await tablet.getByText("Display ready").waitFor();
+    await tablet.getByText(/Offline-only mode/).waitFor(); // no platform configured in this test
 
     await tablet.getByRole("button", { name: "Blue.png" }).click();
     await until((s) => s.current?.name === "Blue.png");

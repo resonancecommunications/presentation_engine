@@ -12,7 +12,7 @@
  * without a user gesture, and refuses navigation away from the receiver.
  * Live website links are shown in a native browser view (see webView.ts).
  */
-import { app, BrowserWindow, powerSaveBlocker, screen, shell, type Display } from "electron";
+import { app, BrowserWindow, Menu, powerSaveBlocker, screen, shell, type Display, type MenuItemConstructorOptions } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadConfig, loadDataDir } from "../src/config.ts";
@@ -60,13 +60,51 @@ async function main() {
   console.log(`[receiver] running on ${receiver.localUrl}; PIN ${receiver.pairing.pin}`);
 
   powerSaveBlocker.start("prevent-display-sleep");
-  installWebView(() => presentation);
+  const webView = installWebView(() => presentation);
   presentation = createPresentationWindow(receiver.localUrl);
+  // A reloaded display page starts clean: remove any website view left over it.
+  presentation.webContents.on("did-start-loading", () => webView.close());
   operator = createOperatorWindow(receiver.localUrl, await operatorToken(receiver, dataDir));
   placePresentation();
+  installMenu();
   for (const ev of ["display-added", "display-removed", "display-metrics-changed"] as const) {
     screen.on(ev as "display-added", () => placePresentation());
   }
+}
+
+/**
+ * Application menu: manual refresh and recovery without restarting the app.
+ * (macOS: the menu bar; Windows: the operator console's menu bar — the
+ * display window hides its menu.)
+ */
+function installMenu() {
+  const template: MenuItemConstructorOptions[] = [
+    ...(process.platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    {
+      label: "Receiver",
+      submenu: [
+        { label: "Sync now", accelerator: "CmdOrCtrl+Shift+S", click: () => void receiver?.scheduler.syncAll() },
+        { type: "separator" },
+        {
+          label: "Reload display window",
+          accelerator: "CmdOrCtrl+Shift+R",
+          // The display returns to the event screen; reopen the file from the controls.
+          click: () => presentation?.webContents.reload(),
+        },
+        { label: "Reload operator console", accelerator: "CmdOrCtrl+R", click: () => operator?.webContents.reload() },
+        {
+          label: "Toggle display fullscreen",
+          accelerator: "CmdOrCtrl+Shift+F",
+          click: () => presentation?.setFullScreen(!presentation.isFullScreen()),
+        },
+        { label: "Move display to the external screen", click: () => placePresentation() },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
+    { role: "editMenu" },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 /** One persistent token for this computer's operator console (not re-issued every launch). */

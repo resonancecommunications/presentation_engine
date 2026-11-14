@@ -120,6 +120,13 @@ describe("pairing and access", () => {
     expect(data.files.filter((f) => f.status === "synced")).toHaveLength(4);
   });
 
+  it("refuses Sync now in offline-only mode (no platform configured)", async () => {
+    const token = await pair();
+    const res = await fetch(`${base}/api/sync`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    expect(res.status).toBe(409);
+    expect(r.state.receiver.platformConfigured).toBe(false);
+  });
+
   it("gives the operator console the PIN only with a token", async () => {
     expect((await fetch(`${base}/api/operator`)).status).toBe(401);
     const token = await r.pairing.issue("Operator console");

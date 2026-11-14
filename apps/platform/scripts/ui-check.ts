@@ -141,6 +141,16 @@ try {
     .getByRole("button", { name: "Late addition.pdf" })
     .waitFor({ timeout: 20_000 });
   step(`new document uploaded + assigned → on the presentation computer and under its item on the open tablet page in ${((Date.now() - addedAt) / 1000).toFixed(1)} s`);
+
+  // Manual refresh from the tablet
+  const syncCard = tabletPage.getByTestId("sync-card");
+  await syncCard.getByText(/Last synced \d/).waitFor();
+  const syncsBefore = receiver.state.receiver.lastSyncAt;
+  await syncCard.getByRole("button", { name: /Sync now/ }).click();
+  await until(() => receiver!.state.receiver.lastSyncAt !== syncsBefore && !receiver!.state.receiver.syncing, "manual sync finished");
+  await syncCard.getByRole("button", { name: /Sync now/ }).waitFor();
+  if (SHOTS) await tabletPage.screenshot({ path: path.join(SHOTS, "tablet-sync.png"), fullPage: true });
+  step("Sync now on the tablet runs a sync and shows the new 'Last synced' time");
   await tabletPage.close();
 
   // ---- readiness turns green

@@ -19,8 +19,18 @@ export class RelayClient {
     private readonly client: PlatformClient,
     private readonly hub: Hub,
     private readonly scheduler: Scheduler,
-    private readonly onConnectivity: (online: boolean) => void = () => {},
+    /** `recovered` = the relay was offline and has just reconnected. */
+    private readonly onConnectivity: (online: boolean, recovered: boolean) => void = () => {},
   ) {}
+
+  /** The relay's own view of connectivity (independent of heartbeats), reported on change only. */
+  private lastOnline: boolean | null = null;
+  private report(online: boolean) {
+    if (this.lastOnline === online) return;
+    const recovered = this.lastOnline === false && online;
+    this.lastOnline = online;
+    this.onConnectivity(online, recovered);
+  }
 
   start(): void {
     if (this.running) return;
@@ -41,11 +51,11 @@ export class RelayClient {
       try {
         const messages = await this.client.relayPoll(this.abort.signal);
         backoff = 1000;
-        this.onConnectivity(true);
+        this.report(true);
         for (const m of messages) await this.handle(m);
       } catch {
         if (!this.running) break;
-        this.onConnectivity(false);
+        this.report(false);
         await new Promise((r) => setTimeout(r, backoff));
         backoff = Math.min(backoff * 2, 30_000);
       }

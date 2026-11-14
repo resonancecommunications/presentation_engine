@@ -85,8 +85,44 @@ Two windows open:
   connections, choose **Allow** (on Windows, for private networks). Without
   it, tablets cannot connect.
 
-The app keeps the display awake, plays video without a click, and syncs its
-assigned events at start-up and every 5 minutes.
+The app keeps the display awake and plays video without a click.
+
+## Keeping files up to date
+
+**Automatically.** The app updates the files of its assigned events:
+
+- within seconds of a change on the platform: a file uploaded, replaced,
+  renamed or deleted, files assigned to a program item, program items edited,
+  or the computer assigned to an event
+- as soon as the platform connection comes back after an outage
+- every 5 minutes as a safety net (set `RESONANCE_SYNC_MINUTES` to change it)
+- at start-up
+
+The operator console and tablets update their program list by themselves after
+each sync. There's no need to reload them.
+
+**Manually.** Use any of these:
+
+- **⟳ Sync now** in the operator console or on the tablet's live control page,
+  next to "Last synced HH:MM" and any sync problem
+- the app menu: **Receiver → Sync now**
+- the platform: event → Presentation tab → **Sync & verify files on
+  presentation computers** (also re-checks every file)
+- the command line: `pnpm cli sync <eventId>`
+
+## App menu and shortcuts
+
+On macOS the menu is in the menu bar. On Windows it's in the operator console
+window (the display window hides its menu).
+
+| Menu item | Shortcut | Use it when |
+| --- | --- | --- |
+| Receiver → Sync now | ⌘⇧S / Ctrl+Shift+S | You want new files right away |
+| Receiver → Reload display window | ⌘⇧R / Ctrl+Shift+R | The projector looks stuck. The display returns to the event screen; reopen the file from the controls |
+| Receiver → Reload operator console | ⌘R / Ctrl+R | The operator console looks stuck |
+| Receiver → Toggle display fullscreen | ⌘⇧F / Ctrl+Shift+F | Switch the display window between fullscreen and windowed |
+| Receiver → Move display to the external screen | — | The display window ended up on the laptop screen |
+| Receiver → Quit | ⌘Q / Alt+F4 | Stop the app |
 
 ## 5. Control it from a tablet
 
@@ -121,6 +157,8 @@ All run in `apps/receiver`:
 | `RESONANCE_PORT` | `7420` | Port for the display page and tablet control |
 | `RESONANCE_DATA_DIR` | `~/Resonance` | Where event files are stored |
 | `RESONANCE_CONFIG` | `~/.resonance/receiver.json` | Settings file to use |
+| `RESONANCE_SYNC_MINUTES` | `5` | Safety-net sync interval, 1–120 minutes (changes on the platform arrive within seconds anyway) |
+| `RESONANCE_USER_DATA` | app default | Separate app profile, for running a second copy beside the main one (testing) |
 
 Example: `RESONANCE_PORT=7500 pnpm app`.
 
@@ -146,7 +184,8 @@ Files you add to these folders by hand are never deleted by a sync.
 | The app opens without platform data ("running offline") | Run `pnpm cli status`. Check the platform address, the internet connection and the token; re-run `configure` if needed |
 | The tablet cannot open the live control page | Same Wi-Fi as the computer? Client/AP isolation off on the router? Firewall prompt allowed? |
 | Display window on the laptop instead of the projector | Set the display to extend, not mirror; unplug and replug the cable |
-| An event or file is missing on the computer | Check the event's Presentation tab: is the computer assigned? Then `pnpm cli sync <eventId>` |
+| An event or file is missing on the computer | Check the event's Presentation tab: is the computer assigned? Then press **⟳ Sync now**. If it still fails, read "Last sync problem" in the operator console |
+| The projector looks stuck | Menu → Receiver → Reload display window (⌘⇧R / Ctrl+Shift+R), then reopen the file |
 | "Port already in use" | Another copy is running. Close it, or start with a different `RESONANCE_PORT` |
 | Video plays without sound | Check the computer's audio output and volume |
 

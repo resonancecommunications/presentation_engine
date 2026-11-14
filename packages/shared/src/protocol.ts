@@ -112,6 +112,8 @@ export interface ReceiverState {
   receiver: {
     version: string;
     deviceName: string | null;
+    /** Connected to a platform (false = offline-only, local files). */
+    platformConfigured: boolean;
     /** Platform reachable at the last attempt. */
     platformOnline: boolean;
     lastSyncAt: string | null;

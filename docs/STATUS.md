@@ -108,6 +108,12 @@ _Last updated: 2026-11-14 (session 6)_
 - The desktop app accepts `RESONANCE_USER_DATA` (separate profile), so its tests — or a second receiver —
   can run beside a receiver already running on the same computer.
 
+- Desktop app refresh: automatic sync on platform changes (seconds), on reconnect after an outage, and
+  periodically (`RESONANCE_SYNC_MINUTES`, default 5); manual **Sync now** in the operator console and on
+  the tablet with "Last synced" and sync problems; app menu with Sync now, Reload display window,
+  Reload operator console, Toggle fullscreen, Move display (keyboard shortcuts). Reloading the display
+  now also removes any live-website view left over it (bug found by the new test).
+
 ## Verification (session 6)
 
 - `pnpm test`: **147 tests** (shared 17, platform 72, receiver 58) — incl. 11 sync tests (order,
