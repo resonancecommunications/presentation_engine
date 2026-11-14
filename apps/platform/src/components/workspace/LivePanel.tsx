@@ -164,7 +164,20 @@ export function LivePanel({
   const doneCount = checklist.filter((c) => c.done).length;
   const nextChecks = checklist.filter((c) => !c.done).slice(0, 3);
 
+  const notReady = event.status === "draft" || event.status === "in_preparation";
+
   return (
+    <div className="stack">
+      {notReady && (
+        <div className="notice" role="alert" data-testid="not-ready-warning">
+          <strong>This event is not marked Ready</strong> (status: {event.status === "draft" ? "Draft" : "In preparation"}).
+          {current
+            ? " Program items are running, but the event is not Live."
+            : " Starting a program item will not take the event Live."}{" "}
+          Use {event.status === "draft" ? "“Start preparation”, then “Mark ready”" : "“Mark ready”"} at the top of the page before the event
+          begins.
+        </div>
+      )}
     <div className="live-grid">
       <div className="stack">
         {/* current item */}
@@ -357,6 +370,7 @@ export function LivePanel({
           )}
         </div>
       </div>
+    </div>
     </div>
   );
 }

@@ -128,6 +128,9 @@ try {
   // ---- live dashboard: start item -> deck shows on the display (relay)
   await page.getByRole("tab", { name: "Live" }).click();
   await page.getByText("Connected", { exact: true }).waitFor({ timeout: 30_000 });
+  // The event is still Draft: the dashboard must say so.
+  await page.getByTestId("not-ready-warning").getByText("This event is not marked Ready").waitFor();
+  step("dashboard warns that the event is not marked Ready");
   await page.getByRole("button", { name: /Start: Opening/ }).click();
   await until(() => receiver!.state.current?.category === "presentation" && receiver!.state.current.page === 1, "deck on display");
   await display.locator(".pptx-wrap", { hasText: "Slide 1" }).waitFor();
@@ -137,6 +140,7 @@ try {
   await until(() => receiver!.state.current?.page === 2, "slide 2");
   await display.locator(".pptx-wrap", { hasText: "Slide 2" }).waitFor();
   await page.locator(".item-title", { hasText: "Opening deck.pptx · 2/3" }).waitFor({ timeout: 15_000 });
+  await page.getByTestId("not-ready-warning").getByText("Program items are running, but the event is not Live").waitFor();
   await shot(page, "3-live");
   if (SHOTS) await display.screenshot({ path: path.join(SHOTS, "3-display.png") });
   step("Next ▶ turned the slide; dashboard shows 'on screen 2/3'");
@@ -152,6 +156,13 @@ try {
   await page.getByRole("button", { name: /Complete & start next: Keynote/ }).click();
   await until(() => receiver!.state.current?.category === "document", "agenda on display");
   step("Complete & start next → Keynote running, its PDF shown");
+
+  // ---- marking the event Ready removes the warning
+  await page.getByRole("button", { name: "Start preparation" }).click();
+  await page.getByTestId("not-ready-warning").getByText("(status: In preparation)").waitFor();
+  await page.getByRole("button", { name: "Mark ready" }).click();
+  await page.getByTestId("not-ready-warning").waitFor({ state: "detached" });
+  step("warning disappears once the event is marked Ready");
 
   // ---- checklist
   await page.getByRole("tab", { name: /Checklist/ }).click();

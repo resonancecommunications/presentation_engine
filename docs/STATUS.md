@@ -13,6 +13,7 @@ _Last updated: 2026-11-14 (session 5)_
 | 2026-11-14 | Resonance provides a dedicated router / venue network for live control |
 | 2026-11-14 | Offline item-status recording waits for Phase 6 (no interim receiver-based path) |
 | 2026-11-14 | Resonance will obtain code-signing certificates (Apple Developer ID, Windows) for installers |
+| 2026-11-14 | Starting items in a Draft / In-preparation event does not change its status; the Live dashboard warns instead |
 
 ## Completed
 
@@ -150,6 +151,7 @@ _Last updated: 2026-11-14 (session 5)_
 - Multi-device updates arrive by polling (workspace 10 s; device status 3 s on the Live tab), not push.
 - The relay is in-memory: a platform restart drops in-flight commands (receivers reconnect within seconds).
 - Starting items does not change the event status unless the event is Ready (it then goes Live).
+  Decided 2026-11-14: keep it that way; the Live dashboard warns while an event is Draft / In preparation.
 - Login rate limiter is in-memory (single server instance assumed).
 - Web content as a live URL (not an uploaded HTML/ZIP) is not supported yet.
 - Uploaded files are stored only on the platform server's disk; no off-site backup yet.
