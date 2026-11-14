@@ -7,6 +7,8 @@ import { fmtDelta, fmtTime } from "@/lib/format";
 import { presentCommand } from "@/lib/presenter";
 import type { ChecklistRow, EventDeviceRow, EventRow, FileRow, ItemRow } from "@/lib/types";
 import { ReadinessPanel } from "./ReadinessPanel";
+import { syncEngine } from "@/lib/offline/sync";
+import { RemarksEditor } from "@/components/RemarksEditor";
 import { Timeline } from "./Timeline";
 
 const AUTO_SHOW_KEY = "resonance.autoShowFirstFile";
@@ -41,6 +43,7 @@ export function LivePanel({
   timeline,
   now,
   readOnly,
+  offline,
   onChanged,
   onError,
   onNavigate,
@@ -53,6 +56,7 @@ export function LivePanel({
   timeline: TimelineSummary;
   now: number;
   readOnly: boolean;
+  offline: boolean;
   onChanged: () => Promise<void>;
   onError: (m: string) => void;
   onNavigate: (tab: "program" | "presentation" | "checklist") => void;
@@ -79,7 +83,7 @@ export function LivePanel({
 
   const active = devices.filter((d) => !d.revokedAt);
   const device = active.find((d) => d.id === deviceId) ?? active.find((d) => d.relayConnected) ?? active[0] ?? null;
-  const canPresent = !!device?.relayConnected && !readOnly;
+  const canPresent = !!device?.relayConnected && !readOnly && !offline;
   const fileById = new Map(files.map((f) => [f.id, f]));
   const current = items.find((i) => i.id === timeline.currentItemId) ?? null;
   const next = items.find((i) => i.id === timeline.nextItemId) ?? null;
@@ -113,8 +117,8 @@ export function LivePanel({
 
   async function startItem(item: ItemRow) {
     await run(`start:${item.id}`, async () => {
-      await api(`/api/events/${event.id}/items/${item.id}/status`, { body: { status: "in_progress" } });
-      await onChanged();
+      // Offline-capable: recorded with the tap time; the dashboard updates immediately.
+      await syncEngine.submit({ kind: "item.status", eventId: event.id, itemId: item.id, status: "in_progress" });
       const first = item.fileIds.map((id) => fileById.get(id)).find(Boolean);
       if (autoShow && canPresent && first) {
         await presentCommand(event.id, device!.id, {
@@ -130,10 +134,7 @@ export function LivePanel({
 
   async function completeCurrent() {
     if (!current) return;
-    await run("complete", async () => {
-      await api(`/api/events/${event.id}/items/${current.id}/status`, { body: { status: "completed" } });
-      await onChanged();
-    });
+    await run("complete", () => syncEngine.submit({ kind: "item.status", eventId: event.id, itemId: current.id, status: "completed" }));
   }
 
   const fileButtons = (item: ItemRow) => {
@@ -194,8 +195,8 @@ export function LivePanel({
           {current ? (
             <>
               <h2 style={{ margin: 0 }}>{current.title}</h2>
-              {current.remarks && <div className="notice small">Remarks: {current.remarks}</div>}
               {fileButtons(current)}
+              {!readOnly && <RemarksEditor eventId={event.id} itemId={current.id} value={current.remarks} label="Remarks" onError={onError} />}
             </>
           ) : (
             <div className="muted">{next ? "Nothing running yet." : "Program finished."}</div>
@@ -342,7 +343,7 @@ export function LivePanel({
           )}
         </div>
 
-        <ReadinessPanel eventId={event.id} compact onError={onError} />
+        {!offline && <ReadinessPanel eventId={event.id} compact onError={onError} />}
 
         <div className="card stack" style={{ gap: 8 }}>
           <div className="spread">

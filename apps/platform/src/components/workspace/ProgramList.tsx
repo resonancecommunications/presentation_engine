@@ -10,6 +10,8 @@ import {
 import { api, errorMessage } from "@/lib/api";
 import { fmtDelta, fmtDuration, fmtTime, fromLocalInput, toLocalInput } from "@/lib/format";
 import { FILE_CATEGORY_LABELS } from "@resonance/shared";
+import { syncEngine } from "@/lib/offline/sync";
+import { RemarksEditor } from "@/components/RemarksEditor";
 import type { FileRow, ItemRow } from "@/lib/types";
 
 interface Props {
@@ -18,12 +20,14 @@ interface Props {
   files: FileRow[];
   timeline: TimelineSummary;
   readOnly: boolean;
+  /** Platform unreachable: status and remarks still work; schedule structure is locked. */
+  offline: boolean;
   defaultStart: string;
   onChanged: () => Promise<void>;
   onError: (msg: string) => void;
 }
 
-export function ProgramList({ eventId, items, files, timeline, readOnly, defaultStart, onChanged, onError }: Props) {
+export function ProgramList({ eventId, items, files, timeline, readOnly, offline, defaultStart, onChanged, onError }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const byId = new Map(timeline.items.map((t) => [t.id, t]));
 
@@ -40,8 +44,14 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, default
     }
   }
 
-  const setStatus = (item: ItemRow, status: ItemStatus) =>
-    run(item.id, () => api(`/api/events/${eventId}/items/${item.id}/status`, { body: { status } }));
+  // Offline-capable: recorded with the tap time, shown at once, synced when possible.
+  const setStatus = async (item: ItemRow, status: ItemStatus) => {
+    try {
+      await syncEngine.submit({ kind: "item.status", eventId, itemId: item.id, status });
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  };
 
   const move = (index: number, dir: -1 | 1) => {
     const ids = items.map((i) => i.id);
@@ -69,6 +79,7 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, default
           isNext={timeline.nextItemId === item.id}
           busy={busyId === item.id}
           readOnly={readOnly}
+          offline={offline}
           canUp={index > 0}
           canDown={index < items.length - 1}
           onMove={(dir) => move(index, dir)}
@@ -77,7 +88,7 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, default
           onError={onError}
         />
       ))}
-      {!readOnly && <AddItemForm eventId={eventId} defaultStart={nextDefaultStart} onAdded={onChanged} />}
+      {!readOnly && !offline && <AddItemForm eventId={eventId} defaultStart={nextDefaultStart} onAdded={onChanged} />}
     </div>
   );
 }
@@ -90,6 +101,7 @@ function ItemCard({
   isNext,
   busy,
   readOnly,
+  offline,
   canUp,
   canDown,
   onMove,
@@ -104,6 +116,7 @@ function ItemCard({
   isNext: boolean;
   busy: boolean;
   readOnly: boolean;
+  offline: boolean;
   canUp: boolean;
   canDown: boolean;
   onMove: (dir: -1 | 1) => void;
@@ -158,19 +171,28 @@ function ItemCard({
                 {a.label}
               </button>
             ))}
-            <button className="btn-sm btn-ghost" disabled={busy || !canUp} onClick={() => onMove(-1)} aria-label="Move up">
-              ↑
-            </button>
-            <button className="btn-sm btn-ghost" disabled={busy || !canDown} onClick={() => onMove(1)} aria-label="Move down">
-              ↓
-            </button>
+            {!offline && (
+              <>
+                <button className="btn-sm btn-ghost" disabled={busy || !canUp} onClick={() => onMove(-1)} aria-label="Move up">
+                  ↑
+                </button>
+                <button className="btn-sm btn-ghost" disabled={busy || !canDown} onClick={() => onMove(1)} aria-label="Move down">
+                  ↓
+                </button>
+              </>
+            )}
             <button className="btn-sm btn-ghost" onClick={() => setEditing((e) => !e)}>
-              {editing ? "Close" : "Edit"}
+              {editing ? "Close" : offline ? "Remarks" : "Edit"}
             </button>
           </div>
         )}
       </div>
-      {editing && (
+      {editing && offline && (
+        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+          <RemarksEditor eventId={eventId} itemId={item.id} value={item.remarks} label="Coordinator remarks" onError={onError} />
+        </div>
+      )}
+      {editing && !offline && (
         <ItemEditor
           eventId={eventId}
           item={item}

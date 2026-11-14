@@ -61,6 +61,8 @@ export async function updateChecklistItem(
   eventId: string,
   itemId: string,
   patch: { title?: string; section?: ChecklistSection; done?: boolean },
+  at: Date = new Date(),
+  details: Record<string, unknown> = {},
 ) {
   assertEditable(await getEvent(db, eventId));
   const [current] = await db
@@ -72,14 +74,14 @@ export async function updateChecklistItem(
     patch.done === undefined || patch.done === current.done
       ? {}
       : patch.done
-        ? { done: true, doneBy: user.id, doneAt: new Date() }
-        : { done: false, doneBy: null, doneAt: null };
+        ? { done: true, doneBy: user.id, doneAt: at, doneChangedAt: at }
+        : { done: false, doneBy: null, doneAt: null, doneChangedAt: at };
   await db
     .update(checklistItems)
     .set({ ...(patch.title ? { title: patch.title } : {}), ...(patch.section ? { section: patch.section } : {}), ...doneChange })
     .where(eq(checklistItems.id, itemId));
   if ("done" in doneChange) {
-    await logActivity(db, eventId, user.id, patch.done ? "checklist.checked" : "checklist.unchecked", { title: current.title });
+    await logActivity(db, eventId, user.id, patch.done ? "checklist.checked" : "checklist.unchecked", { title: current.title, ...details });
   }
 }
 

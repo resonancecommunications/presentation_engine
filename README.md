@@ -60,6 +60,7 @@ Migrations are applied automatically on first database access
 | `pnpm receiver:app` | Receiver desktop app (Electron) |
 | `BASE=… EMAIL=… PASSWORD=… apps/platform/scripts/smoke.sh` | End-to-end API + receiver smoke test against a running server |
 | `BASE=… EMAIL=… PASSWORD=… [SHOTS=dir] pnpm --filter @resonance/platform exec tsx scripts/ui-check.ts` | Coordinator UI end-to-end check in Chrome (real receiver + display) |
+| `BASE=… EMAIL=… PASSWORD=… [SHOTS=dir] pnpm --filter @resonance/platform exec tsx scripts/offline-check.ts` | Offline / recovery check in Chrome (network cut, reload, conflict, reconnect) — needs a production build |
 
 ## Using it from a tablet
 

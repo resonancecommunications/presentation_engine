@@ -279,6 +279,45 @@ with who ticked what and when (also in the activity log). A starter template
 (`DEFAULT_CHECKLIST` in shared) can be added and edited; ticks update
 optimistically in the UI.
 
+### ADR-22 Offline coordinator app: outbox of timestamped operations
+The coordinator app is an installable PWA (`app/manifest.ts`, `public/sw.js`).
+The service worker caches only the app shell (hashed static assets
+cache-first; pages and route payloads network-first with cache fallback) —
+never API data. Data offline is the app's job:
+
+- **Snapshots** (IndexedDB `kv`): every successful workspace / event-list load
+  is saved; when the platform is unreachable the last snapshot is shown with
+  an offline banner.
+- **Outbox** (IndexedDB `outbox`): offline-capable changes — item status,
+  item and event remarks, checklist ticks, event status — are recorded as
+  operations `{opId, occurredAt, …}` and written to IndexedDB *before*
+  anything else, so a reload, a closed tab or a crash loses nothing. The same
+  path is used online, so behaviour is identical with and without a connection.
+- **Projection**: the screen shows snapshot + pending ops
+  (`projectOps` in shared), so the timeline, delays and "Now/Next" update
+  immediately offline.
+- **Sync** (`POST /api/sync/ops`): sent immediately, on the browser's
+  `online` event and every 15 s, in batches. A 401 keeps the queue and asks
+  the coordinator to sign in again.
+
+Server rules (`services/sync.ts`): each opId is applied once (`sync_ops`
+records the outcome); ops are applied in the order performed and **with the
+time performed** — actual start/end times reflect the tap, not the sync;
+status / checklist / event status are last-action-wins via
+`status_changed_at` / `done_changed_at` (an older op is *superseded*); an op
+whose transition is no longer valid is *rejected* with the reason; remarks are
+**never overwritten** — when the text changed elsewhere since the coordinator
+started editing, both versions are kept with an attribution line in the
+tablet's local time (*merged*). Auto-completion of the running item never ends
+an item started after the offline action. Tablet clocks more than 5 minutes
+in the future are clamped to server time. Every outcome other than applied is
+shown to the coordinator as a notice.
+
+Online-only by design: schedule structure (add/move/delete items, times),
+uploads, assignments, readiness and platform relay control. Offline, the
+screen is controlled through the receiver's live-control page on the venue
+network.
+
 ## Data model
 
 - `users` — email (unique, lower-cased), name, scrypt hash, role, is_active
@@ -294,7 +333,9 @@ optimistically in the UI.
 - `devices` — registered presentation computers (token hash, last seen, revoked)
 - `device_file_status` — latest reported state of each file on each device
 - `event_devices` — presentation computers assigned to each event
-- `checklist_items` — per-event execution checklist (section, done by/at)
+- `checklist_items` — per-event execution checklist (section, done by/at, done_changed_at)
+- `sync_ops` — applied offline operations: opId (idempotency), who, kind, payload, occurred/received, result
+- `program_items.status_changed_at`, `events.status_changed_at` — when the current status was set (sync ordering)
 
 ## REST API
 
@@ -335,4 +376,5 @@ All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 | POST | `/api/events/:id/devices/:deviceId/commands` | relayed presentation command → receiver ack |
 | GET | `/api/devices/relay` | device only: long-poll for commands/tasks |
 | POST | `/api/devices/relay/results` | device only |
+| POST | `/api/sync/ops` | apply a batch of (offline) coordinator operations; per-op results |
 | GET | `/api/health` | |

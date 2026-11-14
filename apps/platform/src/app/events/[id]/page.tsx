@@ -6,9 +6,13 @@ import {
   computeTimeline,
   EVENT_STATUS_LABELS,
   EVENT_STATUS_TRANSITIONS,
+  projectOps,
   type EventStatus,
 } from "@resonance/shared";
-import { api, errorMessage } from "@/lib/api";
+import { api, ApiError, errorMessage } from "@/lib/api";
+import { kv } from "@/lib/offline/idb";
+import { syncEngine } from "@/lib/offline/sync";
+import { usePendingOps, useSyncState } from "@/lib/offline/hooks";
 import { fmtDate, fmtDateTime, fmtDelta, fmtTime, toLocalInput } from "@/lib/format";
 import type { ActivityRow, DeviceRow, EventRow, Workspace } from "@/lib/types";
 import { ProgramList } from "@/components/workspace/ProgramList";
@@ -18,6 +22,7 @@ import { LivePanel } from "@/components/workspace/LivePanel";
 import { ChecklistPanel } from "@/components/workspace/ChecklistPanel";
 import { ReadinessPanel } from "@/components/workspace/ReadinessPanel";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
+import { RemarksEditor } from "@/components/RemarksEditor";
 
 /** Server refresh interval (keeps multiple devices consistent until live push exists). */
 const POLL_MS = 10_000;
@@ -40,8 +45,11 @@ const TRANSITION_LABELS: Partial<Record<`${EventStatus}>${EventStatus}`, string>
 
 export default function WorkspacePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const [ws, setWs] = useState<Workspace | null>(null);
+  const [base, setBase] = useState<Workspace | null>(null);
+  const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const sync = useSyncState();
+  const pendingOps = usePendingOps(id);
   const [tab, setTab] = useState<Tab | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [devices, setDevices] = useState<DeviceRow[]>([]);
@@ -51,16 +59,42 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
     api<{ devices: DeviceRow[] }>("/api/devices").then((r) => setDevices(r.devices)).catch(() => {});
   }, []);
 
+  /**
+   * Online: fetch and keep a snapshot on this device. Offline (network error or
+   * platform unreachable): show the last snapshot; changes made meanwhile are
+   * applied on top from the outbox (projection below).
+   */
   const load = useCallback(async () => {
     try {
       const data = await api<Workspace>(`/api/events/${id}`);
       clockOffset.current = Date.parse(data.serverTime) - Date.now();
-      setWs(data);
+      setBase(data);
+      setSnapshotAt(null);
       setNow(Date.now());
+      void kv.set(`ws:${id}`, { data, savedAt: Date.now() });
     } catch (err) {
-      setError(errorMessage(err));
+      const unreachable = err instanceof TypeError || (err instanceof ApiError && err.status >= 502);
+      if (!unreachable) return setError(errorMessage(err));
+      syncEngine.reportOffline();
+      const snap = await kv.get<{ data: Workspace; savedAt: number }>(`ws:${id}`);
+      if (snap) {
+        setBase((cur) => cur ?? snap.data);
+        setSnapshotAt((cur) => cur ?? snap.savedAt);
+      } else if (!base) {
+        setError("You are offline and this event has not been opened on this device before.");
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Reload after each successful sync (fresh server state replaces the projection).
+  useEffect(() => {
+    if (sync.revision > 0) void load();
+  }, [sync.revision, load]);
+
+  const ws = useMemo(() => (base ? projectOps(base, pendingOps).workspace : null), [base, pendingOps]);
+  const offline = snapshotAt !== null || !sync.online;
+  const notices = sync.notices.filter((n) => n.eventId === id);
 
   useEffect(() => {
     load();
@@ -86,12 +120,32 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
 
   const { event, items } = ws;
   const readOnly = event.status === "archived";
+  /** Structure edits (schedule, files, assignments) need the platform. */
+  const structureLocked = readOnly || offline;
   // Default: the live dashboard when the event is about to run or running.
   const activeTab: Tab = tab ?? (event.status === "ready" || event.status === "live" ? "live" : "program");
 
   return (
     <div className="stack">
-      <EventHeader event={event} onChanged={load} onError={setError} />
+      <EventHeader event={event} onError={setError} />
+      {offline && (
+        <div className="notice" role="status" data-testid="offline-banner">
+          <strong>Offline.</strong>{" "}
+          {snapshotAt ? `Showing what this device saved at ${fmtTime(snapshotAt)}. ` : ""}
+          Program status, remarks and checklist changes are kept on this device and sync automatically when the connection
+          returns. Schedule editing and uploads need a connection. For the screen, use live control on the venue network.
+        </div>
+      )}
+      {notices.map((n) => (
+        <div key={n.opId} className={`${n.status === "merged" ? "notice" : "error"} spread`}>
+          <span>
+            <strong>{n.status === "merged" ? "Merged" : n.status === "superseded" ? "Not applied (newer change exists)" : "Not applied"}:</strong> {n.message}
+          </span>
+          <button className="btn-sm btn-ghost" onClick={() => syncEngine.dismissNotice(n.opId)}>
+            Dismiss
+          </button>
+        </div>
+      ))}
       {error && (
         <div className="error spread">
           <span>{error}</span>
@@ -134,6 +188,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           timeline={timeline}
           now={now + clockOffset.current}
           readOnly={readOnly}
+          offline={offline}
           onChanged={load}
           onError={setError}
           onNavigate={(t) => setTab(t)}
@@ -146,6 +201,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           files={ws.files}
           timeline={timeline}
           readOnly={readOnly}
+          offline={offline}
           defaultStart={toLocalInput(event.startsAt)}
           onChanged={load}
           onError={setError}
@@ -157,41 +213,41 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           files={ws.files}
           items={items}
           devices={ws.devices}
-          readOnly={readOnly}
+          readOnly={structureLocked}
           onChanged={load}
           onError={setError}
         />
       )}
-      {activeTab === "presentation" && <ReadinessPanel eventId={event.id} onError={setError} />}
+      {activeTab === "presentation" && !offline && <ReadinessPanel eventId={event.id} onError={setError} />}
       {activeTab === "presentation" && (
         <PresentationPanel
           eventId={event.id}
           assigned={ws.devices}
           allDevices={devices}
           files={ws.files}
-          readOnly={readOnly}
+          readOnly={structureLocked}
           onChanged={load}
           onError={setError}
         />
       )}
       {activeTab === "checklist" && (
-        <ChecklistPanel eventId={event.id} items={ws.checklist} readOnly={readOnly} onChanged={load} onError={setError} />
+        <ChecklistPanel eventId={event.id} items={ws.checklist} readOnly={readOnly} offline={offline} onError={setError} />
       )}
-      {activeTab === "details" && <DetailsTab event={event} readOnly={readOnly} onSaved={load} />}
-      {activeTab === "activity" && <ActivityTab eventId={event.id} />}
+      {activeTab === "details" && <DetailsTab event={event} readOnly={readOnly} offline={offline} onSaved={load} onError={setError} />}
+      {activeTab === "activity" && (offline ? <div className="card muted">The activity history needs a connection.</div> : <ActivityTab eventId={event.id} />)}
     </div>
   );
 }
 
-function EventHeader({ event, onChanged, onError }: { event: EventRow; onChanged: () => Promise<void>; onError: (m: string) => void }) {
+function EventHeader({ event, onError }: { event: EventRow; onError: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
 
+  // Recorded as an offline-capable operation (applied locally at once, synced when possible).
   async function transition(to: EventStatus) {
     if (to === "archived" && !confirm("Archive this event? It becomes read-only.")) return;
     setBusy(true);
     try {
-      await api(`/api/events/${event.id}/status`, { body: { status: to } });
-      await onChanged();
+      await syncEngine.submit({ kind: "event.status", eventId: event.id, status: to });
     } catch (err) {
       onError(errorMessage(err));
     } finally {
@@ -265,7 +321,19 @@ function LiveSummary({ ws, timeline }: { ws: Workspace; timeline: ReturnType<typ
   );
 }
 
-function DetailsTab({ event, readOnly, onSaved }: { event: EventRow; readOnly: boolean; onSaved: () => Promise<void> }) {
+function DetailsTab({
+  event,
+  readOnly,
+  offline,
+  onSaved,
+  onError,
+}: {
+  event: EventRow;
+  readOnly: boolean;
+  offline: boolean;
+  onSaved: () => Promise<void>;
+  onError: (m: string) => void;
+}) {
   const router = useRouter();
   // Keyed on version: polling replaces the object every few seconds, and the
   // form must only reset when the event actually changed.
@@ -286,6 +354,12 @@ function DetailsTab({ event, readOnly, onSaved }: { event: EventRow; readOnly: b
 
   return (
     <div className="stack" style={{ maxWidth: 760 }}>
+      {offline ? (
+        <div className="card stack">
+          <p className="muted small">Offline: event details can be edited when the connection returns. Remarks can be recorded now.</p>
+          <RemarksEditor eventId={event.id} value={event.remarks} label="Event remarks" disabled={readOnly} onError={onError} />
+        </div>
+      ) : (
       <div className="card">
         {saved && <div className="notice" style={{ marginBottom: 12 }}>Saved.</div>}
         <EventForm
@@ -300,12 +374,13 @@ function DetailsTab({ event, readOnly, onSaved }: { event: EventRow; readOnly: b
           }}
         />
       </div>
+      )}
       <div className="card stack muted small">
         <div>Created {fmtDateTime(event.createdAt)} · Last updated {fmtDateTime(event.updatedAt)} · Version {event.version}</div>
         {event.wentLiveAt && <div>Went live {fmtDateTime(event.wentLiveAt)}</div>}
         {event.completedAt && <div>Completed {fmtDateTime(event.completedAt)}</div>}
       </div>
-      {event.status === "draft" && (
+      {event.status === "draft" && !offline && (
         <div className="card stack">
           <h3>Delete event</h3>
           <p className="muted small">Only draft events can be deleted. Other events should be archived.</p>

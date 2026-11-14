@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Me } from "@/lib/types";
+import { SyncBadge } from "./SyncBadge";
+
+const ME_KEY = "resonance.me";
 
 const MeContext = createContext<Me | null>(null);
 export const useMe = () => useContext(MeContext);
@@ -15,11 +18,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => {
-    api<{ user: Me }>("/api/auth/me").then((r) => setMe(r.user)).catch(() => {});
+    api<{ user: Me }>("/api/auth/me")
+      .then((r) => {
+        setMe(r.user);
+        try {
+          localStorage.setItem(ME_KEY, JSON.stringify(r.user));
+        } catch {
+          /* ignore */
+        }
+      })
+      .catch((err) => {
+        // Offline: keep working as the last signed-in user (401s still redirect to login).
+        if (err instanceof ApiError && err.status === 401) return;
+        try {
+          const cached = localStorage.getItem(ME_KEY);
+          if (cached) setMe(JSON.parse(cached) as Me);
+        } catch {
+          /* ignore */
+        }
+      });
+    // Offline support: cache the app shell (production builds only; dev uses HMR).
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
   }, []);
 
   async function logout() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+    try {
+      localStorage.removeItem(ME_KEY);
+    } catch {
+      /* ignore */
+    }
     window.location.href = "/login";
   }
 
@@ -42,6 +72,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {me.role === "admin" && link("/admin/users", "Users")}
           {me.role === "admin" && link("/admin/devices", "Devices")}
         </nav>
+        <SyncBadge />
         <Link href="/account" className="who">{me.name}</Link>
         <button className="btn-ghost btn-sm" onClick={logout}>
           Sign out

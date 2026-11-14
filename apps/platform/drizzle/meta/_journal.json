@@ -29,6 +29,13 @@
       "when": 1794658509807,
       "tag": "0003_checklists",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794661825008,
+      "tag": "0004_offline_sync",
+      "breakpoints": true
     }
   ]
 }

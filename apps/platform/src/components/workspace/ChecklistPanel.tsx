@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CHECKLIST_SECTION_LABELS, CHECKLIST_SECTIONS, type ChecklistSection } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
+import { syncEngine } from "@/lib/offline/sync";
 import { fmtTime } from "@/lib/format";
 import type { ChecklistRow } from "@/lib/types";
 
@@ -10,31 +11,37 @@ export function ChecklistPanel({
   eventId,
   items,
   readOnly,
-  onChanged,
+  offline,
   onError,
 }: {
   eventId: string;
   items: ChecklistRow[];
   readOnly: boolean;
-  onChanged: () => Promise<void>;
+  offline: boolean;
   onError: (m: string) => void;
 }) {
   const [title, setTitle] = useState("");
   const [section, setSection] = useState<ChecklistSection>("before");
   const [busy, setBusy] = useState<string | null>(null);
-  // Optimistic ticks: the box responds instantly, even on a slow venue network.
+  // Ticks are offline-capable operations (outbox → projection → sync). The local
+  // override makes the box respond instantly until the projection catches up.
   const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
   const isDone = (i: ChecklistRow) => optimistic[i.id] ?? i.done;
+  useEffect(() => {
+    setOptimistic((o) => {
+      const next = { ...o };
+      for (const i of items) if (next[i.id] === i.done) delete next[i.id];
+      return Object.keys(next).length === Object.keys(o).length ? o : next;
+    });
+  }, [items]);
 
   async function toggle(i: ChecklistRow, done: boolean) {
     setOptimistic((o) => ({ ...o, [i.id]: done }));
     try {
-      await api(`/api/events/${eventId}/checklist/${i.id}`, { method: "PATCH", body: { done } });
-      await onChanged();
+      await syncEngine.submit({ kind: "checklist.done", eventId, checklistItemId: i.id, done });
     } catch (err) {
-      onError(errorMessage(err));
-    } finally {
       setOptimistic(({ [i.id]: _drop, ...rest }) => rest);
+      onError(errorMessage(err));
     }
   }
 
@@ -42,7 +49,7 @@ export function ChecklistPanel({
     setBusy(key);
     try {
       await fn();
-      await onChanged();
+      syncEngine.bump();
     } catch (err) {
       onError(errorMessage(err));
     } finally {
@@ -58,7 +65,7 @@ export function ChecklistPanel({
         <span className="muted">
           {items.length ? `${done} of ${items.length} done` : "No checklist yet."}
         </span>
-        {!readOnly && (
+        {!readOnly && !offline && (
           <button
             className="btn-sm"
             disabled={busy !== null}
@@ -86,13 +93,13 @@ export function ChecklistPanel({
                 />
                 <div className="grow">
                   <div className="title">{i.title}</div>
-                  {i.done && isDone(i) && (
+                  {i.done && (
                     <div className="muted small">
                       {i.doneByName ?? "Someone"} · {i.doneAt ? fmtTime(i.doneAt) : ""}
                     </div>
                   )}
                 </div>
-                {!readOnly && (
+                {!readOnly && !offline && (
                   <button
                     className="btn-sm btn-ghost"
                     aria-label={`Remove ${i.title}`}
@@ -107,7 +114,7 @@ export function ChecklistPanel({
         );
       })}
 
-      {!readOnly && (
+      {!readOnly && !offline && (
         <form
           className="card row"
           style={{ alignItems: "flex-end" }}

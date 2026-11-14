@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EVENT_STATUS_LABELS, EVENT_STATUSES, type EventStatus } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
+import { kv } from "@/lib/offline/idb";
 import { fmtDate, fmtTime } from "@/lib/format";
 import type { EventRow } from "@/lib/types";
 
@@ -11,14 +12,27 @@ export default function EventsPage() {
   const [events, setEvents] = useState<EventRow[] | null>(null);
   const [filter, setFilter] = useState<"active" | "all" | EventStatus>("active");
   const [error, setError] = useState<string | null>(null);
+  const [offlineAt, setOfflineAt] = useState<number | null>(null);
 
   useEffect(() => {
     const qs =
       filter === "active" ? "" : filter === "all" ? "?includeArchived=true" : `?status=${filter}`;
     setEvents(null);
+    const key = `events:${filter}`;
     api<{ events: EventRow[] }>(`/api/events${qs}`)
-      .then((r) => setEvents(r.events))
-      .catch((e) => setError(errorMessage(e)));
+      .then((r) => {
+        setEvents(r.events);
+        setOfflineAt(null);
+        void kv.set(key, { events: r.events, savedAt: Date.now() });
+      })
+      .catch(async (e) => {
+        // Offline: show the list this device saw last.
+        const snap = e instanceof TypeError ? await kv.get<{ events: EventRow[]; savedAt: number }>(key) : undefined;
+        if (snap) {
+          setEvents(snap.events);
+          setOfflineAt(snap.savedAt);
+        } else setError(errorMessage(e));
+      });
   }, [filter]);
 
   const now = Date.now();
@@ -39,13 +53,16 @@ export default function EventsPage() {
               </option>
             ))}
           </select>
-          <Link href="/events/new" className="btn btn-primary">
+          <Link href="/events/new" className="btn btn-primary" aria-disabled={!!offlineAt} style={offlineAt ? { pointerEvents: "none", opacity: 0.5 } : undefined}>
             + New event
           </Link>
         </div>
       </div>
 
       {error && <div className="error">{error}</div>}
+      {offlineAt && (
+        <div className="notice">Offline — showing the list saved on this device. Events you opened before are available offline.</div>
+      )}
       {!events && !error && <p className="muted">Loading…</p>}
       {events && events.length === 0 && (
         <div className="card muted">No events yet. Create the first one with “New event”.</div>

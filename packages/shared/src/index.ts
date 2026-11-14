@@ -4,3 +4,4 @@ export * from "./timeline.ts";
 export * from "./files.ts";
 export * from "./protocol.ts";
 export * from "./execution.ts";
+export * from "./offline.ts";

@@ -1,4 +1,4 @@
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
 import {
   applyItemStatusTimes,
   canTransitionItem,
@@ -163,6 +163,9 @@ export async function setItemStatus(
   eventId: string,
   itemId: string,
   input: ItemStatusInput,
+  /** When the coordinator acted (offline sync passes the original tap time). */
+  at: Date = new Date(),
+  details: Record<string, unknown> = {},
 ) {
   const event = await getEvent(db, eventId);
   assertEditable(event);
@@ -175,7 +178,7 @@ export async function setItemStatus(
   }
 
   return db.transaction(async (tx) => {
-    const now = new Date();
+    const now = at;
     const autoCompleted: string[] = [];
 
     if (input.status === "in_progress" && input.completePrevious) {
@@ -187,6 +190,8 @@ export async function setItemStatus(
             eq(programItems.eventId, eventId),
             eq(programItems.status, "in_progress"),
             ne(programItems.id, itemId),
+            // An offline op from the past must not end items started after it.
+            or(isNull(programItems.statusChangedAt), lte(programItems.statusChangedAt, now)),
           ),
         );
       for (const r of running) {
@@ -195,8 +200,9 @@ export async function setItemStatus(
           .set({
             status: "completed",
             actualEnd: now,
+            statusChangedAt: now,
             version: sql`${programItems.version} + 1`,
-            updatedAt: now,
+            updatedAt: new Date(),
           })
           .where(eq(programItems.id, r.id));
         autoCompleted.push(r.id);
@@ -216,8 +222,9 @@ export async function setItemStatus(
       .set({
         status: input.status,
         ...times,
+        statusChangedAt: now,
         version: sql`${programItems.version} + 1`,
-        updatedAt: now,
+        updatedAt: new Date(),
       })
       .where(eq(programItems.id, itemId));
     await logActivity(tx, eventId, user.id, "item.status_changed", {
@@ -225,15 +232,17 @@ export async function setItemStatus(
       title: item.title,
       from: item.status,
       to: input.status,
+      ...details,
     });
 
     // Starting the first item of a Ready event takes the event live.
     if (input.status === "in_progress" && event.status === "ready") {
-      await setEventStatus(tx, eventId, event, "live");
+      await setEventStatus(tx, eventId, event, "live", now);
       await logActivity(tx, eventId, user.id, "event.status_changed", {
         from: "ready",
         to: "live",
         automatic: true,
+        ...details,
       });
     }
 

@@ -33,6 +33,7 @@ const eventColumns = {
   remarks: events.remarks,
   wentLiveAt: events.wentLiveAt,
   completedAt: events.completedAt,
+  statusChangedAt: events.statusChangedAt,
   version: events.version,
   createdAt: events.createdAt,
   updatedAt: events.updatedAt,
@@ -147,7 +148,14 @@ export async function updateEvent(db: Db, user: SessionUser, id: string, input: 
   });
 }
 
-export async function changeEventStatus(db: Db, user: SessionUser, id: string, to: EventStatus) {
+export async function changeEventStatus(
+  db: Db,
+  user: SessionUser,
+  id: string,
+  to: EventStatus,
+  at: Date = new Date(),
+  details: Record<string, unknown> = {},
+) {
   const current = await getEvent(db, id);
   if (current.status === to) return current;
   if (!canTransitionEvent(current.status, to)) {
@@ -156,8 +164,8 @@ export async function changeEventStatus(db: Db, user: SessionUser, id: string, t
     );
   }
   return db.transaction(async (tx) => {
-    await setEventStatus(tx, id, current, to);
-    await logActivity(tx, id, user.id, "event.status_changed", { from: current.status, to });
+    await setEventStatus(tx, id, current, to, at);
+    await logActivity(tx, id, user.id, "event.status_changed", { from: current.status, to, ...details });
     return getEvent(tx, id);
   });
 }
@@ -168,16 +176,17 @@ export async function setEventStatus(
   id: string,
   current: Pick<Event, "wentLiveAt">,
   to: EventStatus,
+  at: Date = new Date(),
 ) {
-  const now = new Date();
   await tx
     .update(events)
     .set({
       status: to,
-      wentLiveAt: to === "live" && !current.wentLiveAt ? now : undefined,
-      completedAt: to === "completed" ? now : undefined,
+      wentLiveAt: to === "live" && !current.wentLiveAt ? at : undefined,
+      completedAt: to === "completed" ? at : undefined,
+      statusChangedAt: at,
       version: sql`${events.version} + 1`,
-      updatedAt: now,
+      updatedAt: new Date(),
     })
     .where(eq(events.id, id));
 }

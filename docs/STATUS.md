@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-11-14 (session 5)_
+_Last updated: 2026-11-14 (session 6)_
 
 ## Decisions on record
 
@@ -83,6 +83,29 @@ _Last updated: 2026-11-14 (session 5)_
 - [x] Execution checklist (before/during/after), starter template, attribution
 - [x] Activity history covers checklist, verification requests and presentation commands
 
+### Phase 6 — Offline and synchronisation
+- [x] Installable PWA; service worker caches the app shell so the workspace opens and reloads offline
+- [x] Workspace and event-list snapshots on the device (IndexedDB); offline banner
+- [x] Outbox of timestamped operations for item status, remarks (item + event), checklist ticks and
+      event status — persisted before anything else, applied locally at once, synced automatically
+- [x] Server sync with idempotency, original action times, last-action-wins, rejection reasons and
+      never-lose remarks merging (local-time attribution); results shown as notices
+- [x] Connection/sync badge in the header ("Offline · N changes waiting", "All changes saved")
+- [x] Online-only actions clearly locked while offline (schedule structure, uploads, assignments, relay)
+
+## Verification (session 6)
+
+- `pnpm test`: **147 tests** (shared 17, platform 72, receiver 58) — incl. 11 sync tests (order,
+  times, idempotency, superseded, rejected, remarks merge, items started later not ended, deleted
+  items, archived events, future clocks, signed-out tablets keep their queue)
+- New **offline recovery check** (`apps/platform/scripts/offline-check.ts`) in Chrome against a
+  production build: open workspace → network off → reload (opens from the device) → start item,
+  write remark, tick checklist offline → reload (3 changes still waiting) → colleague edits the same
+  remark online → network back → synced; server shows the start time = offline tap time, both
+  remarks kept, tick applied, event Live from the tap time — passes; screenshots reviewed
+- Found and fixed while testing: the connection badge was never inserted into the header
+- UI check and smoke test re-run on the new offline-first paths: pass
+
 ## Verification (session 5)
 
 - `pnpm test`: **132 tests** (shared 13, platform 61, receiver 58), three consecutive clean runs
@@ -136,8 +159,9 @@ _Last updated: 2026-11-14 (session 5)_
 
 ## Next up
 
-- Phase 6 — offline coordinator app: PWA + IndexedDB, queued status/remarks changes, sync and
-  conflict resolution (decided: no interim receiver path)
+- Phase 7 — field testing: real event rehearsal on the dedicated router, Windows presentation
+  computer, projector, physical tablets; real Resonance decks; failure drills (pull the internet,
+  pull the router, restart the receiver, unplug the projector)
 - Installers: electron-builder for Windows (.exe) and macOS (.dmg) once certificates are ready;
   auto-start on login
 - PowerPoint fidelity review with real decks; embedded-font handling
@@ -162,7 +186,10 @@ _Last updated: 2026-11-14 (session 5)_
   slide notes are not shown.
 - Live links need venue internet; in plain-browser mode, sites that forbid embedding do not show.
 - In plain-browser mode, autoplay with sound needs one click on the display (Electron mode does not).
-- Coordinator item status updates (start/complete) still go through the platform; offline
-  status recording arrives with Phase 6.
+- Offline, only status / remarks / checklist / event status can be changed; schedule structure,
+  uploads and assignments need the platform. Events must have been opened on the tablet while
+  online to be available offline.
+- iOS: "Add to Home Screen" uses the SVG icon; a PNG apple-touch-icon may be needed for a nicer
+  home-screen icon. Service workers need HTTPS (or localhost) — the cloud deployment must use HTTPS.
 - Deleting a file does not remove copies already synced to receivers until their next sync.
 - Times display in the device time zone; no per-event venue time zone.

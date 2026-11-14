@@ -71,6 +71,8 @@ export const events = pgTable(
     remarks: text("remarks"),
     wentLiveAt: ts("went_live_at"),
     completedAt: ts("completed_at"),
+    /** When the current status was set (the coordinator's action time; offline ops may be older than now). */
+    statusChangedAt: ts("status_changed_at"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     /** Optimistic concurrency / sync version. Incremented on every change. */
     version: integer("version").notNull().default(1),
@@ -94,6 +96,8 @@ export const programItems = pgTable(
     status: itemStatus("status").notNull().default("pending"),
     actualStart: ts("actual_start"),
     actualEnd: ts("actual_end"),
+    /** When the current status was set (the coordinator's action time). Used for last-action-wins sync. */
+    statusChangedAt: ts("status_changed_at"),
     remarks: text("remarks"),
     displayOrder: integer("display_order").notNull(),
     version: integer("version").notNull().default(1),
@@ -241,10 +245,31 @@ export const checklistItems = pgTable(
     done: boolean("done").notNull().default(false),
     doneBy: uuid("done_by").references(() => users.id, { onDelete: "set null" }),
     doneAt: ts("done_at"),
+    /** Last tick / untick time, for last-action-wins sync. */
+    doneChangedAt: ts("done_changed_at"),
     displayOrder: integer("display_order").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [index("checklist_items_event_idx").on(t.eventId, t.section, t.displayOrder)],
+);
+
+/** Offline operations received from coordinator apps: idempotency + audit of what was applied. */
+export const syncOps = pgTable(
+  "sync_ops",
+  {
+    opId: text("op_id").primaryKey(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    occurredAt: ts("occurred_at").notNull(),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+    result: text("result").notNull(),
+    message: text("message"),
+  },
+  (t) => [index("sync_ops_event_idx").on(t.eventId, t.occurredAt)],
 );
 
 export type User = typeof users.$inferSelect;
