@@ -1,6 +1,18 @@
 # Project status
 
-_Last updated: 2026-11-14 (session 3)_
+_Last updated: 2026-11-14 (session 4)_
+
+## Decisions on record
+
+| Date | Decision |
+| --- | --- |
+| 2026-11-14 | Devices are assigned to events; upload limit stays 4 GB |
+| 2026-11-14 | Receiver targets both Windows and macOS (Electron shell) |
+| 2026-11-14 | All content rendered in the browser; PowerPoint via a web renderer, no animations/transitions for now |
+| 2026-11-14 | Live control is served by the receiver on the LAN (`http://<ip>:7420`), linked from the platform |
+| 2026-11-14 | Resonance provides a dedicated router / venue network for live control |
+| 2026-11-14 | Offline item-status recording waits for Phase 6 (no interim receiver-based path) |
+| 2026-11-14 | Resonance will obtain code-signing certificates (Apple Developer ID, Windows) for installers |
 
 ## Completed
 
@@ -46,6 +58,30 @@ _Last updated: 2026-11-14 (session 3)_
       hot-plug, operator console with PIN, display-sleep blocking, autoplay
 - [x] Platform Presentation tab: assignment, online/readiness/display/now-showing, live-control link
 
+### Phase 4 — Presentation engine
+- [x] PowerPoint (.pptx/.ppsx) rendered in the browser: one slide fit to screen, next/previous/
+      go-to-slide, zoom; legacy .ppt/.key/.odp get a clear "re-save as .pptx" message
+- [x] ZIP web packages: verified-then-extracted with zip-slip/zip-bomb guards, served sandboxed,
+      remote Next/Previous via injected helper (arrow keys + scroll), reload to start
+- [x] Uploaded single HTML pages get the same remote navigation
+- [x] Live web links: platform "Add web link" / "Change URL" (versioned link files, .url shortcuts
+      accepted); desktop app shows them in a native browser view with remote keys, zoom, reload,
+      hidden under the holding screen; plain-browser fallback without remote navigation
+- [x] Heavy renderers code-split (display loads fast; PDF.js / PowerPoint on demand)
+
+## Verification (session 4)
+
+- `pnpm test`: **116 tests** — shared 13, platform 51, receiver 52 (sync 13, service 16,
+  packages 5, real-Chrome viewer + tablet 14, Electron desktop shell 4)
+- Screenshots inspected: PowerPoint slide (background, accent shape, title) renders faithfully;
+  ZIP package renders with its CSS and fetched JSON. A blank frame in one capture was traced to
+  capturing an out-of-process frame mid-repaint (verified correct after settling) — not a defect.
+- Electron test launches the real app: a site sending `X-Frame-Options: DENY` opens in the native
+  view and is driven remotely (keys, zoom, reload), hides for the holding screen, closes cleanly
+- `scripts/smoke.sh` (production build): all previous steps plus a web link synced by the receiver
+- **Not yet done:** real Resonance PowerPoint decks (fonts, SmartArt, charts) — please share a few
+  representative decks for fidelity checks; Windows run; physical projector and tablet.
+
 ## Verification (session 3)
 
 - `pnpm test`: **101 tests** — shared 12, platform 49, receiver 40 (sync 13, service
@@ -73,9 +109,12 @@ _Last updated: 2026-11-14 (session 3)_
 
 ## Next up
 
-- Phase 4 — in-browser PowerPoint renderer (decided: web renderer, no animations/transitions
-  for now), ZIP web packages and live URLs, renderer polish
-- Installers: electron-builder for Windows (.exe) and macOS (.dmg), code signing, auto-start
+- Phase 5 — event execution on the platform: remote-control panel inside the workspace (status),
+  checklists, pre-event readiness check (receiver connection, storage, file presence/integrity/
+  version, viewer readiness, external display)
+- Installers: electron-builder for Windows (.exe) and macOS (.dmg) once certificates are ready;
+  auto-start on login
+- PowerPoint fidelity review with real decks; embedded-font handling
 - Phase 5 — remote controls in the workspace, checklists, readiness check
   (built on `verify` + device sync status)
 - Phase 6 — offline PWA, IndexedDB queue, sync + conflict resolution
@@ -88,8 +127,11 @@ _Last updated: 2026-11-14 (session 3)_
 - Web content as a live URL (not an uploaded HTML/ZIP) is not supported yet.
 - Uploaded files are stored only on the platform server's disk; no off-site backup yet.
 - Receiver runs from the repository (`pnpm app` / `pnpm cli serve`); no packaged installer yet.
-- Live control is plain HTTP on the LAN (PIN-paired tokens, no TLS) — acceptable on a
-  closed venue network; use a dedicated/secured Wi-Fi.
+- Live control is plain HTTP on the LAN (PIN-paired tokens, no TLS) — run it on the dedicated
+  Resonance router.
+- PowerPoint: no animations/transitions (by decision); fidelity depends on the deck's features;
+  slide notes are not shown.
+- Live links need venue internet; in plain-browser mode, sites that forbid embedding do not show.
 - In plain-browser mode, autoplay with sound needs one click on the display (Electron mode does not).
 - Coordinator item status updates (start/complete) still go through the platform; offline
   status recording arrives with Phase 6.

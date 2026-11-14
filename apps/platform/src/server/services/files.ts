@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import {
+  LINK_MIME,
   MANIFEST_VERSION,
   sanitizeFilename,
   FILE_CATEGORY_LABELS,
@@ -29,6 +30,8 @@ const storageKey = (eventId: string, fileId: string, version: number) => `events
 interface UploadInput {
   filename: string;
   body: ReadableStream<Uint8Array>;
+  /** Overrides the display name (defaults to the filename). */
+  displayName?: string;
 }
 
 /**
@@ -56,7 +59,7 @@ export async function uploadNewFile(db: Db, user: SessionUser, eventId: string, 
     const fileId = await db.transaction(async (tx) => {
       const [file] = await tx
         .insert(eventFiles)
-        .values({ eventId, displayName: filename, category: type.category, currentVersion: 1, createdBy: user.id })
+        .values({ eventId, displayName: input.displayName ?? filename, category: type.category, currentVersion: 1, createdBy: user.id })
         .returning({ id: eventFiles.id });
       const key = storageKey(eventId, file!.id, 1);
       await tx.insert(fileVersions).values({
@@ -352,4 +355,25 @@ export async function buildManifest(db: Db, eventId: string): Promise<EventManif
     generatedAt: new Date().toISOString(),
     ...body,
   };
+}
+
+/**
+ * Live website links are stored as tiny link files whose content is the URL,
+ * so versions, checksums, sync and verification work exactly like uploads.
+ */
+const linkBody = (url: string) => new Response(url).body!;
+const linkFilename = (title: string) => `${sanitizeFilename(title).replace(/\.url$/i, "").slice(0, 200) || "link"}.url`;
+
+export async function createLink(db: Db, user: SessionUser, eventId: string, title: string, url: string) {
+  return uploadNewFile(db, user, eventId, { filename: linkFilename(title), body: linkBody(url), displayName: title });
+}
+
+export async function updateLink(db: Db, user: SessionUser, fileId: string, url: string) {
+  const file = await getFileRow(db, fileId);
+  const [v] = await db
+    .select({ mimeType: fileVersions.mimeType, originalName: fileVersions.originalName })
+    .from(fileVersions)
+    .where(and(eq(fileVersions.fileId, fileId), eq(fileVersions.version, file.currentVersion)));
+  if (v?.mimeType !== LINK_MIME) throw invalidState("This file is not a web link");
+  return uploadNewVersion(db, user, fileId, { filename: v.originalName, body: linkBody(url) });
 }

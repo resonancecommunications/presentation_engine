@@ -23,6 +23,8 @@ export interface Renderer {
   status(): RendererStatus;
   /** Pause anything audible/moving (holding screen). */
   suspend(): void;
+  /** Holding screen removed again (optional). */
+  resume?(): void;
   close(): void;
 }
 

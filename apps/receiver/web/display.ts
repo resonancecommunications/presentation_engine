@@ -1,7 +1,6 @@
 import type { Command, DisplayContent, ReceiverState, ResolvedFile, ServerMessage } from "@resonance/shared";
 import { ImageRenderer } from "./renderers/image";
 import { MediaRenderer } from "./renderers/media";
-import { PdfRenderer } from "./renderers/pdf";
 import type { Renderer } from "./renderers/types";
 import { WebRenderer } from "./renderers/web";
 
@@ -25,7 +24,8 @@ let needsInteraction = false;
 let statusTimer: number | null = null;
 let backoff = 500;
 
-function createRenderer(file: ResolvedFile): Renderer {
+/** Heavy renderers (PDF.js, PowerPoint) are loaded on first use. */
+async function createRenderer(file: ResolvedFile): Promise<Renderer> {
   switch (file.category) {
     case "image":
       return new ImageRenderer();
@@ -33,12 +33,12 @@ function createRenderer(file: ResolvedFile): Renderer {
       return new MediaRenderer("video");
     case "audio":
       return new MediaRenderer("audio");
-    case "document":
-      return new PdfRenderer();
     case "web_content":
       return new WebRenderer();
+    case "document":
+      return new (await import("./renderers/pdf")).PdfRenderer();
     case "presentation":
-      throw new Error("PowerPoint rendering is not supported yet — it arrives with the Phase 4 presentation renderer");
+      return new (await import("./renderers/presentation")).PresentationRenderer();
   }
 }
 
@@ -67,9 +67,11 @@ function showIdle(show: boolean) {
 }
 
 function setHolding(active: boolean, message: string | null) {
+  const wasActive = !holding.classList.contains("hidden");
   holding.classList.toggle("hidden", !active);
   $("holding-message").textContent = message ?? "";
   if (active) renderer?.suspend();
+  else if (wasActive) renderer?.resume?.();
 }
 
 function closeContent() {
@@ -87,7 +89,7 @@ async function execute(msg: Extract<ServerMessage, { type: "execute" }>) {
       closeContent();
       if (msg.event) $("idle-title").textContent = msg.event.title;
       const file = msg.file!;
-      const r = createRenderer(file);
+      const r = await createRenderer(file);
       current = { file };
       renderer = r;
       showIdle(false);

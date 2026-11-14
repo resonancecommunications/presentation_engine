@@ -55,7 +55,36 @@ export const FILE_TYPES: Record<string, { category: FileCategory; mime: string }
   html: { category: "web_content", mime: "text/html" },
   htm: { category: "web_content", mime: "text/html" },
   zip: { category: "web_content", mime: "application/zip" },
+  /** Live website link: the file content is the URL (or a Windows .url shortcut). */
+  url: { category: "web_content", mime: "text/uri-list" },
 };
+
+export const LINK_MIME = "text/uri-list";
+
+/**
+ * Extracts the URL from a link file: either a bare http(s) URL or a Windows
+ * Internet Shortcut ("[InternetShortcut]\nURL=…"). Returns null if invalid.
+ */
+export function parseLinkFile(content: string): string | null {
+  const text = content.replace(/^\uFEFF/, "").trim();
+  const candidate = /^\[InternetShortcut\]/i.test(text) ? /^URL=(.+)$/im.exec(text)?.[1]?.trim() : text.split(/\r?\n/)[0]?.trim();
+  if (!candidate || candidate.length > 2000) return null;
+  try {
+    const u = new URL(candidate);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export const linkCreateSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  url: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine((u) => parseLinkFile(u) !== null, "Enter a full http:// or https:// address"),
+});
 
 export const ACCEPTED_EXTENSIONS = Object.keys(FILE_TYPES).map((e) => `.${e}`);
 

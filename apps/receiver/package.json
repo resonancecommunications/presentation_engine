@@ -12,13 +12,15 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
     "build:web": "tsx scripts/build-web.ts",
-    "build:electron": "esbuild electron/main.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/electron/main.cjs --external:electron --external:esbuild --external:bufferutil --external:utf-8-validate --log-level=warning --log-override:empty-import-meta=silent",
+    "build:electron": "esbuild electron/main.ts --bundle --platform=node --format=cjs --target=node22 --outfile=dist/electron/main.cjs --external:electron --external:esbuild --external:bufferutil --external:utf-8-validate --log-level=warning --log-override:empty-import-meta=silent && esbuild electron/preload.ts --bundle --platform=node --format=cjs --outfile=dist/electron/preload.cjs --external:electron --log-level=warning",
     "build": "pnpm build:web && pnpm build:electron",
     "app": "pnpm build && tsx scripts/launch-app.ts"
   },
   "dependencies": {
+    "@aiden0z/pptx-renderer": "1.4.0",
     "@resonance/shared": "workspace:*",
     "esbuild": "0.28.2",
+    "fflate": "0.8.3",
     "pdfjs-dist": "6.5.438",
     "ws": "8.23.0",
     "zod": "^4.6.7"

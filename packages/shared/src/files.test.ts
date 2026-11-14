@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extensionOf, localFileName, localRelativePath, sanitizeFilename } from "./files.ts";
+import { extensionOf, localFileName, localRelativePath, parseLinkFile, sanitizeFilename } from "./files.ts";
 
 const ID = "3f1c2a4e-1b2c-4d5e-8f90-123456789abc";
 
@@ -25,5 +25,15 @@ describe("file naming", () => {
     expect(localRelativePath({ fileId: ID, version: 3, originalName: "a.mp4", category: "video" })).toBe(
       `videos/${ID}_v3_a.mp4`,
     );
+  });
+});
+
+describe("link files", () => {
+  it("accepts bare URLs and Windows shortcuts, rejects other schemes", () => {
+    expect(parseLinkFile("https://example.com/live")).toBe("https://example.com/live");
+    expect(parseLinkFile("[InternetShortcut]\r\nURL=http://intranet/poll\r\n")).toBe("http://intranet/poll");
+    expect(parseLinkFile("javascript:alert(1)")).toBeNull();
+    expect(parseLinkFile("file:///etc/passwd")).toBeNull();
+    expect(parseLinkFile("not a url")).toBeNull();
   });
 });

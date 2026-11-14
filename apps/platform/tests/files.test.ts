@@ -246,3 +246,34 @@ describe("event manifest", () => {
     expect(m3.data.files.find((f: { fileId: string }) => f.fileId === img.id).version).toBe(2);
   });
 });
+
+describe("web links", () => {
+  it("stores a link as a versioned link file and includes it in the manifest", async () => {
+    const { POST: createLink } = await import("@/app/api/events/[id]/links/route");
+    const { POST: updateLink } = await import("@/app/api/files/[fileId]/link/route");
+    const bad = await call(createLink, { body: { title: "Poll", url: "javascript:alert(1)" }, params: { id: eventId }, cookie });
+    expect(bad.status).toBe(400);
+
+    const res = await call(createLink, { body: { title: "Live poll", url: "https://poll.example.com/room/42" }, params: { id: eventId }, cookie });
+    expect(res.status).toBe(201);
+    const link = res.data.file;
+    expect(link).toMatchObject({ displayName: "Live poll", category: "web_content", current: { mimeType: "text/uri-list", originalName: "Live poll.url" } });
+    const body = await call(content, { params: { fileId: link.id }, cookie });
+    expect(body.bytes.toString()).toBe("https://poll.example.com/room/42");
+
+    const v2 = await call(updateLink, { body: { url: "https://poll.example.com/room/43" }, params: { fileId: link.id }, cookie });
+    expect(v2.data.file.currentVersion).toBe(2);
+    const m = await call(manifest, { params: { id: eventId }, cookie });
+    expect(m.data.files[0]).toMatchObject({ mimeType: "text/uri-list", version: 2 });
+
+    // a non-link file cannot be "updated" as a link
+    const pdf = (await uploadFile("a.pdf", SAMPLES.pdf())).data.file;
+    expect((await call(updateLink, { body: { url: "https://x.example" }, params: { fileId: pdf.id }, cookie })).status).toBe(422);
+  });
+
+  it("accepts uploaded Windows .url shortcuts and rejects fake ones", async () => {
+    const ok = await uploadFile("Sponsor.url", Buffer.from("[InternetShortcut]\r\nURL=https://sponsor.example/\r\n"));
+    expect(ok.status).toBe(201);
+    expect((await uploadFile("evil.url", Buffer.from("[InternetShortcut]\r\nURL=file:///C:/Windows/system32\r\n"))).status).toBe(415);
+  });
+});

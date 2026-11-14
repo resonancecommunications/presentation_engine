@@ -1,7 +1,9 @@
 import { createReadStream } from "node:fs";
+import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ResolvedFile } from "@resonance/shared";
+import { LINK_MIME, parseLinkFile, type ResolvedFile } from "@resonance/shared";
 import { LocalStore, statOrNull, type LocalManifest } from "../localStore.ts";
+import { ensureExtracted } from "./webPackages.ts";
 
 /**
  * Resolves files for the display from the local event copy. Only files whose
@@ -24,19 +26,19 @@ export async function resolveLocalFile(
   const p = store.filePath(eventId, f);
   const st = await statOrNull(p);
   if (!st || st.size !== f.sizeBytes) throw new Error(`File "${f.displayName}" is missing or incomplete on disk`);
-  return {
-    manifest,
-    path: p,
-    file: {
-      eventId,
-      fileId,
-      itemId,
-      name: f.displayName,
-      category: f.category,
-      mimeType: f.mimeType,
-      url: `/files/${eventId}/${fileId}`,
-    },
-  };
+  const base = { eventId, fileId, itemId, name: f.displayName, category: f.category, mimeType: f.mimeType };
+
+  if (f.mimeType === LINK_MIME) {
+    const url = parseLinkFile(await readFile(p, "utf8"));
+    if (!url) throw new Error(`Link "${f.displayName}" does not contain a valid web address`);
+    return { manifest, path: p, file: { ...base, kind: "link", url } };
+  }
+  if (f.mimeType === "application/zip") {
+    const entry = await ensureExtracted(p, store.packageDir(eventId, f));
+    const url = `/web/${eventId}/${fileId}/${entry.split("/").map(encodeURIComponent).join("/")}`;
+    return { manifest, path: p, file: { ...base, kind: "package", url } };
+  }
+  return { manifest, path: p, file: { ...base, kind: "file", url: `/files/${eventId}/${fileId}` } };
 }
 
 /** The item's other verified image files, in item order (slideshow playlist). */
@@ -47,7 +49,7 @@ export async function resolvePlaylist(store: LocalStore, manifest: LocalManifest
   for (const fid of item.fileIds) {
     const f = manifest.files.find((x) => x.fileId === fid);
     if (!f || f.category !== "image" || manifest.local.files[fid]?.status !== "synced") continue;
-    out.push({ eventId: manifest.event.id, fileId: fid, itemId, name: f.displayName, category: f.category, mimeType: f.mimeType, url: `/files/${manifest.event.id}/${fid}` });
+    out.push({ eventId: manifest.event.id, fileId: fid, itemId, name: f.displayName, category: f.category, mimeType: f.mimeType, kind: "file", url: `/files/${manifest.event.id}/${fid}` });
   }
   return out;
 }

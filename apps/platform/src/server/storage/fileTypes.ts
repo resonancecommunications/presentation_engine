@@ -1,4 +1,4 @@
-import { extensionOf, FILE_TYPES, type FileCategory } from "@resonance/shared";
+import { extensionOf, FILE_TYPES, parseLinkFile, type FileCategory } from "@resonance/shared";
 import { AppError } from "@/server/errors";
 
 /**
@@ -49,6 +49,7 @@ const CHECKS: Record<string, (h: Buffer) => boolean> = {
   html: (h) => isText(h) && /^(<!doctype html|<html|<head|<body|<!--|<meta|<title|<div|<script|<style)/.test(textHead(h)),
   htm: (h) => isText(h) && /^(<!doctype html|<html|<head|<body|<!--|<meta|<title|<div|<script|<style)/.test(textHead(h)),
   zip: isZip,
+  url: (h) => isText(h) && parseLinkFile(h.toString("utf8")) !== null,
 };
 
 export function detectFileType(filename: string, head: Buffer): { category: FileCategory; mime: string; ext: string } {

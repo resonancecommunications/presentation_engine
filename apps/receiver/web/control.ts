@@ -241,7 +241,7 @@ function nowShowing(s: ReceiverState) {
       h(
         "div",
         { class: "muted small" },
-        [paged ? `${c.category === "image" ? "Image" : "Page"} ${c.page}/${c.pageCount}` : "", media || c.category === "image" ? c.playback : "", c.zoom !== null && c.zoom !== "fit" ? `zoom ${Math.round(c.zoom * 100)}%` : ""].filter(Boolean).join(" · "),
+        [paged ? `${c.category === "image" ? "Image" : c.category === "presentation" ? "Slide" : "Page"} ${c.page}/${c.pageCount}` : "", media || c.category === "image" ? c.playback : "", c.zoom !== null && c.zoom !== "fit" ? `zoom ${Math.round(c.zoom * 100)}%` : ""].filter(Boolean).join(" · "),
       ),
     );
     if (c.error) children.push(h("div", { class: "toast", style: "position:static;transform:none" }, c.error));
@@ -271,7 +271,10 @@ function nowShowing(s: ReceiverState) {
         transport.push(c.playback === "playing" ? btn("⏸ Stop slideshow", { type: "PAUSE" }) : btn("▶ Slideshow", { type: "PLAY" }));
       }
     }
-    if (c.category === "image" || c.category === "document" || c.category === "web_content") {
+    if (c.category === "web_content") {
+      transport.push(btn("◀ Back / up", { type: "PREVIOUS" }), btn("Next / down ▶", { type: "NEXT" }, "primary"), btn("⟲ Reload", { type: "STOP" }));
+    }
+    if (c.category === "image" || c.category === "document" || c.category === "web_content" || c.category === "presentation") {
       const z = typeof c.zoom === "number" ? c.zoom : 1;
       transport.push(
         btn("Zoom −", { type: "SET_ZOOM", zoom: Math.max(0.25, Math.round((z - 0.25) * 100) / 100) }),
@@ -332,7 +335,7 @@ function programCard(s: ReceiverState) {
                       title: ok ? "" : "Not available locally",
                       onclick: () => sendCommand({ type: "OPEN_FILE", eventId: manifest!.event.id, fileId: f.fileId, itemId: item.id, autoplay: f.category === "video" || f.category === "audio" }, `Open ${f.displayName}`),
                     },
-                    `${ok ? "" : "⚠ "}${f.displayName}`,
+                    `${ok ? "" : "⚠ "}${f.mimeType === "text/uri-list" ? "🌐 " : ""}${f.displayName}`,
                   );
                 }),
               )

@@ -188,8 +188,9 @@ decision): `apps/receiver/web/display.ts` with one renderer per category behind
 a common interface (`open / command / status / suspend / close`). Built with
 esbuild into self-contained bundles (PDF.js included) so nothing loads from the
 internet. Uploaded HTML runs in a sandboxed iframe with an opaque origin.
-Current coverage: PDF, images + slideshow, video, audio, HTML. PowerPoint and
-ZIP web packages return an explicit "Phase 4" error.
+Coverage: PDF, PowerPoint (.pptx/.ppsx), images + slideshow, video, audio,
+uploaded HTML, ZIP web packages and live links. PDF.js and the PowerPoint
+renderer are code-split and loaded on first use.
 
 ### ADR-15 Electron shell for Windows and macOS
 Electron provides display enumeration and placement, hot-plug events,
@@ -198,7 +199,8 @@ browser-based viewer — on both operating systems from one codebase. The shell
 is thin (`apps/receiver/electron/main.ts`): it runs the same receiver service
 in-process and opens two windows. The service also runs without Electron
 (`serve`) for headless use and testing. Packaging into installers
-(electron-builder, code signing) is not done yet.
+(electron-builder, code signing) waits for Resonance's signing certificates
+(Apple Developer ID, Windows code-signing).
 
 ### ADR-16 Devices are assigned to events
 `event_devices` links presentation computers to events. Device tokens can read
@@ -207,6 +209,39 @@ otherwise); `GET /api/devices/me/events` drives the receiver's automatic sync.
 Heartbeats (every 30 s and after each sync) carry the LAN control URLs, app
 version and a status snapshot shown in the workspace; a device is "online" if
 seen within 2 minutes.
+
+### ADR-17 PowerPoint: in-browser rendering with @aiden0z/pptx-renderer
+Decision (2026-11-14, with Resonance): every file is displayed in the browser;
+animations and transitions are out of scope for now. Options evaluated:
+server-side conversion (LibreOffice → PDF/images: heavy install, not
+browser-native), `pptx-preview` (no public source), `pptx2html` (unmaintained
+since 2022), and `@aiden0z/pptx-renderer` (Apache-2.0, actively maintained,
+HTML/SVG output, visual-regression tested against PowerPoint, single-slide
+`contain` mode, ZIP safety limits, external-media blocking). Chosen: the
+latter. Configured with `externalMedia: "block"` (offline, no tracking),
+`RECOMMENDED_ZIP_LIMITS`, and our bundled PDF.js for EMF fallback previews.
+Legacy `.ppt`, Keynote and `.odp` are accepted as uploads but the display asks
+for a `.pptx` re-save. Fidelity limits (unusual fonts, SmartArt without
+previews, WordArt effects) should be checked with real Resonance decks.
+
+### ADR-18 Web content: packages via injected helper, links via native view
+- ZIP packages are extracted on the receiver only after checksum verification,
+  atomically, with zip-slip and zip-bomb guards (≤10k entries, ≤2 GB
+  expanded), into `web_content/.packages/<file>_v<n>/`; entry = `index.html`
+  (root or single top folder) or the shallowest HTML file. Served at
+  `/web/<event>/<file>/…` (loopback only) into an opaque-origin sandboxed iframe.
+- Remote navigation for uploaded HTML/packages: the receiver injects
+  `web-helper.js`; Next/Previous are delivered by `postMessage` and become
+  ArrowRight/ArrowLeft key events (HTML5 decks such as reveal.js respond) plus
+  a one-screen scroll on scrollable pages. Stop = reload the start page.
+- Live links are stored as link files (content = the URL; Windows `.url`
+  shortcuts accepted; only http/https), so versioning, checksums, sync and the
+  manifest are unchanged. In the desktop app they open in an Electron
+  `WebContentsView` over the display page — own session, permissions denied,
+  pop-ups kept in place, hidden under the holding screen — which also shows
+  sites that forbid framing and supports key-based remote navigation and zoom.
+  In plain-browser mode they fall back to an iframe without remote navigation.
+  Links need internet at the venue.
 
 ## Data model
 

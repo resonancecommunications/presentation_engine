@@ -4,8 +4,8 @@ Runs on the presentation computer (Windows or macOS) connected to the
 projector / LED screen. It:
 
 - keeps every event it is **assigned to** synced from the platform (checksum-verified, resumable)
-- shows content fullscreen on the **external display** (Electron shell) — PDF, images
-  (with slideshow), video, audio, uploaded HTML; PowerPoint and ZIP web packages in Phase 4
+- shows content fullscreen on the **external display** (Electron shell) — PowerPoint (.pptx),
+  PDF, images (with slideshow), video, audio, uploaded HTML, ZIP web packages and live web links
 - serves the **live control** page to the coordinator's tablet over the venue network
   and executes its commands, with acknowledgements
 - works with **no internet** during the event (local files + LAN only)
@@ -37,6 +37,8 @@ If the Electron binary is missing after install: `node node_modules/electron/ins
   (press **F** in it to go fullscreen, or start with `pnpm app -- --fullscreen`).
 - Operator console on the laptop screen: pre-paired control app + tablet PIN + LAN address.
 - Display sleep is blocked; media autoplays without a click.
+- Live web links open in a native browser view (works with sites that refuse to be embedded);
+  Next/Previous send arrow keys and scroll; it hides under the holding screen.
 - In plain-browser mode (`serve`), browsers may block autoplay with sound: the control app
   shows "Display needs a click" — click the display window once.
 
@@ -57,6 +59,7 @@ If the Electron binary is missing after install: `node node_modules/electron/ins
 | `/control` | tablet / operator (pair with PIN) |
 | `/display` | this computer only |
 | `/files/<event>/<file>` | this computer only (the viewer) |
+| `/web/<event>/<file>/…` | extracted ZIP web packages, this computer only |
 | `/api/pair`, `/api/state`, `/api/events/<id>`, `/api/operator` | paired controllers (`/api/operator` local only) |
 | `/ws` | control channel: controllers (token) and the display (local only) |
 
@@ -70,6 +73,7 @@ If the Electron binary is missing after install: `node node_modules/electron/ins
 
 ## Tests
 
-`pnpm test` — sync engine (fake platform), service protocol, and real-browser viewer +
-tablet UI tests (uses installed Chrome/Edge; `CHROME_PATH` to override; skipped if none;
+`pnpm test` — sync engine (fake platform), service protocol, package extraction, real-browser
+viewer + tablet UI tests, and desktop-shell tests that launch Electron (`SKIP_ELECTRON_TESTS=1`
+to skip on machines without a display) (uses installed Chrome/Edge; `CHROME_PATH` to override; skipped if none;
 `VIEWER_SCREENSHOTS=<dir>` saves screenshots).

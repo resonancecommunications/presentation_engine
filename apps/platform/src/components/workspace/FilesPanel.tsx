@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ACCEPTED_EXTENSIONS, FILE_CATEGORY_LABELS } from "@resonance/shared";
+import { ACCEPTED_EXTENSIONS, FILE_CATEGORY_LABELS, LINK_MIME } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { uploadFile } from "@/lib/upload";
 import { fmtBytes, fmtDateTime } from "@/lib/format";
@@ -91,6 +91,8 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
           />
         </div>
       )}
+
+      {!readOnly && <AddLinkForm eventId={eventId} onAdded={onChanged} />}
 
       {jobs.map((j) => (
         <div key={j.key} className="card stack" style={{ gap: 6 }}>
@@ -191,6 +193,18 @@ function FileCard({
   }
 
   const syncedCurrent = file.sync.filter((s) => s.isCurrent && s.status === "synced").length;
+  const isLink = file.current.mimeType === LINK_MIME;
+
+  async function changeUrl() {
+    const url = prompt("New web address (https://…)")?.trim();
+    if (!url) return;
+    try {
+      await api(`/api/files/${file.id}/link`, { body: { url } });
+      await onChanged();
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }
 
   return (
     <div className="card stack" style={{ gap: 8 }}>
@@ -198,7 +212,7 @@ function FileCard({
         <div className="stack" style={{ gap: 4 }}>
           <div className="row" style={{ gap: 8 }}>
             <span className="item-title">{file.displayName}</span>
-            <span className="badge s-pending">{FILE_CATEGORY_LABELS[file.category]}</span>
+            <span className="badge s-pending">{isLink ? "Web link · needs internet" : FILE_CATEGORY_LABELS[file.category]}</span>
             <span className="badge s-ready">v{file.currentVersion}</span>
           </div>
           <div className="muted small mono">
@@ -239,9 +253,15 @@ function FileCard({
           </button>
           {!readOnly && (
             <>
-              <button className="btn-sm" onClick={() => versionInput.current?.click()}>
-                New version
-              </button>
+              {isLink ? (
+                <button className="btn-sm" onClick={changeUrl}>
+                  Change URL
+                </button>
+              ) : (
+                <button className="btn-sm" onClick={() => versionInput.current?.click()}>
+                  New version
+                </button>
+              )}
               <button className="btn-sm btn-ghost" onClick={rename}>
                 Rename
               </button>
@@ -295,5 +315,62 @@ function FileCard({
         </table>
       )}
     </div>
+  );
+}
+
+function AddLinkForm({ eventId, onAdded }: { eventId: string; onAdded: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!open) {
+    return (
+      <div>
+        <button className="btn-sm" onClick={() => setOpen(true)}>
+          + Add web link
+        </button>
+      </div>
+    );
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/api/events/${eventId}/links`, { body: { title, url } });
+      setTitle("");
+      setUrl("");
+      setOpen(false);
+      await onAdded();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="card stack" onSubmit={submit}>
+      <h3>Add a web link</h3>
+      <p className="muted small">Shown live in the presentation window. Requires internet at the venue during the event.</p>
+      {error && <div className="error">{error}</div>}
+      <fieldset disabled={busy} className="row" style={{ border: 0, padding: 0, margin: 0, alignItems: "flex-end" }}>
+        <label style={{ minWidth: 180 }}>
+          Title
+          <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Live poll" />
+        </label>
+        <label className="grow" style={{ minWidth: 240 }}>
+          Address
+          <input required type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
+        </label>
+        <button className="btn-primary">Add link</button>
+        <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </fieldset>
+    </form>
   );
 }

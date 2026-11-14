@@ -8,6 +8,7 @@ import type { LocalStore } from "../localStore.ts";
 import { AttemptLimiter, type PairingStore } from "./pairing.ts";
 import { resolveLocalFile, sendFile } from "./localFiles.ts";
 import { isLoopback } from "./net.ts";
+import { contentTypeFor, injectHelper } from "./webPackages.ts";
 
 /**
  * Receiver HTTP server (venue LAN):
@@ -19,6 +20,7 @@ import { isLoopback } from "./net.ts";
  *   GET  /api/operator       PIN + LAN URLs, controller token from this computer only
  *   GET  /api/events/:id     local event (items + files + local status), controller token
  *   GET  /files/:event/:file verified local file, this computer only (the viewer)
+ *   GET  /web/:event/:file/… extracted ZIP web package, this computer only
  *   WS   /ws                 control channel
  */
 
@@ -27,7 +29,11 @@ const ASSETS: Record<string, string> = {
   "control.js": "text/javascript; charset=utf-8",
   "styles.css": "text/css; charset=utf-8",
   "pdf.worker.min.mjs": "text/javascript; charset=utf-8",
+  "pdf.min.mjs": "text/javascript; charset=utf-8",
+  "web-helper.js": "text/javascript; charset=utf-8",
 };
+/** Code-split chunks of the viewer (lazy-loaded renderers). */
+const CHUNK = /^chunks\/[A-Za-z0-9_-]+\.js$/;
 const UUID = /^[0-9a-f-]{36}$/i;
 const pairSchema = z.object({ pin: z.string().regex(/^\d{6}$/), name: z.string().max(80).optional() });
 
@@ -54,7 +60,7 @@ export function createReceiverServer(opts: {
         "cache-control": "no-store",
         // Viewer embeds uploaded web content in sandboxed iframes served from this origin.
         "content-security-policy":
-          "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; frame-src 'self'",
+          "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data: blob:; connect-src 'self'; frame-src 'self' http: https:",
         "x-content-type-options": "nosniff",
       })
       .end(html);
@@ -71,6 +77,10 @@ export function createReceiverServer(opts: {
     return JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
   }
 
+  function sendHtml(res: ServerResponse, html: string) {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(injectHelper(html));
+  }
+
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://receiver");
@@ -82,7 +92,7 @@ export function createReceiverServer(opts: {
       }
       if (req.method === "GET" && p.startsWith("/assets/")) {
         const name = p.slice("/assets/".length);
-        const type = ASSETS[name];
+        const type = ASSETS[name] ?? (CHUNK.test(name) ? "text/javascript; charset=utf-8" : undefined);
         if (!type) return res.writeHead(404).end();
         return res.writeHead(200, { "content-type": type, "cache-control": "no-cache" }).end(await readFile(path.join(webDir, name)));
       }
@@ -116,10 +126,36 @@ export function createReceiverServer(opts: {
         if (!isLoopback(req.socket.remoteAddress)) return res.writeHead(403).end();
         try {
           const { path: filePath, file } = await resolveLocalFile(store, fm[1]!, fm[2]!, null);
+          if (file.kind !== "file") return res.writeHead(404).end();
+          if (file.mimeType === "text/html") return sendHtml(res, await readFile(filePath, "utf8"));
           return sendFile(req, res, filePath, file.mimeType);
         } catch (err) {
           return res.writeHead(404, { "content-type": "text/plain" }).end((err as Error).message);
         }
+      }
+      const wm = /^\/web\/([^/]+)\/([^/]+)\/(.+)$/.exec(p);
+      if ((req.method === "GET" || req.method === "HEAD") && wm && UUID.test(wm[1]!) && UUID.test(wm[2]!)) {
+        if (!isLoopback(req.socket.remoteAddress)) return res.writeHead(403).end();
+        let rel: string;
+        try {
+          rel = wm[3]!.split("/").map(decodeURIComponent).join("/");
+        } catch {
+          return res.writeHead(400).end();
+        }
+        const manifest = await store.readManifest(wm[1]!).catch(() => null);
+        const f = manifest?.files.find((x) => x.fileId === wm[2] && x.mimeType === "application/zip");
+        if (!manifest || !f) return res.writeHead(404).end();
+        const root = path.resolve(store.packageDir(wm[1]!, f));
+        const target = path.resolve(root, rel);
+        if (!target.startsWith(root + path.sep) || path.basename(target).startsWith(".resonance")) return res.writeHead(403).end();
+        const type = contentTypeFor(target);
+        // Packages run in an opaque-origin sandbox; let them fetch their own files.
+        res.setHeader("access-control-allow-origin", "*");
+        if (type.startsWith("text/html")) {
+          const html = await readFile(target, "utf8").catch(() => null);
+          return html === null ? res.writeHead(404).end() : sendHtml(res, html);
+        }
+        return sendFile(req, res, target, type);
       }
       res.writeHead(404).end();
     } catch (err) {

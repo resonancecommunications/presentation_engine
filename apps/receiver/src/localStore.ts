@@ -62,6 +62,11 @@ export class LocalStore {
     return path.join(this.eventDir(eventId), localRelativePath(f));
   }
 
+  /** Extraction folder for a ZIP web package version. */
+  packageDir(eventId: string, f: Pick<ManifestFile, "fileId" | "version">): string {
+    return path.join(this.eventDir(eventId), CATEGORY_DIRS.web_content, ".packages", `${f.fileId}_v${f.version}`);
+  }
+
   relativePath(f: Pick<ManifestFile, "fileId" | "version" | "originalName" | "category">): string {
     return localRelativePath(f);
   }
@@ -131,6 +136,15 @@ export class LocalStore {
             // e.g. Windows refuses to delete a file the viewer has open; retried next sync.
           }
         }
+      }
+    }
+    // Extracted packages of versions that are no longer current.
+    const pkgRoot = path.join(this.eventDir(eventId), CATEGORY_DIRS.web_content, ".packages");
+    const keepPkgs = new Set(manifest.files.map((f) => `${f.fileId}_v${f.version}`));
+    for (const name of await readdir(pkgRoot).catch(() => [] as string[])) {
+      if (!keepPkgs.has(name)) {
+        await rm(path.join(pkgRoot, name), { recursive: true, force: true }).catch(() => {});
+        removed.push(`${CATEGORY_DIRS.web_content}/.packages/${name}`);
       }
     }
     return removed;

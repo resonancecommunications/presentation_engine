@@ -108,17 +108,20 @@ rx verify "$EID" | grep -q "^READY" || fail "verify after repair"
 echo "ok  sync repairs the corrupted file; event READY"
 
 # ---------------------------------------------------------------- Phase 3: receiver service
+LINK_ID=$(curl -s -b "$JAR" "${H[@]}" -d '{"title":"Live poll","url":"https://example.com/poll"}' "$BASE/api/events/$EID/links" | pyget 'd["file"]["id"]')
+[ -n "$LINK_ID" ] || fail "create web link"
+echo "ok  web link added"
 rm -rf "$WORK/Resonance/Events"   # prove the service syncs assigned events by itself
 (cd "$RECV" && exec ./node_modules/.bin/tsx src/cli.ts serve --port 7432 > "$WORK/serve.log" 2>&1) &
 SERVE_PID=$!
 trap 'kill $SERVE_PID 2>/dev/null; rm -f "$JAR"; rm -rf "$WORK"' EXIT
 ONLINE=""
 for i in $(seq 1 60); do
-  ONLINE=$(curl -s -b "$JAR" "$BASE/api/events/$EID" | pyget '"yes" if d["devices"] and d["devices"][0]["online"] and (d["devices"][0]["lastStatus"] or {}).get("events") else ""' 2>/dev/null || true)
+  ONLINE=$(curl -s -b "$JAR" "$BASE/api/events/$EID" | pyget '"yes" if d["devices"] and d["devices"][0]["online"] and any(e["syncedFiles"] == 3 for e in (d["devices"][0]["lastStatus"] or {}).get("events", [])) else ""' 2>/dev/null || true)
   [ "$ONLINE" = yes ] && break; sleep 1
 done
 [ "$ONLINE" = yes ] || { cat "$WORK/serve.log"; fail "receiver heartbeat / auto-sync"; }
-curl -s -b "$JAR" "$BASE/api/events/$EID" | pyget '"ok  workspace: receiver online, control at %s, event ready=%s" % (d["devices"][0]["controlUrls"], [e["ready"] for e in d["devices"][0]["lastStatus"]["events"] if e["id"]==d["event"]["id"]])'
+curl -s -b "$JAR" "$BASE/api/events/$EID" | pyget '"ok  workspace: receiver online, control at %s, event ready=%s, files incl. link synced=%s" % (d["devices"][0]["controlUrls"], [e["ready"] for e in d["devices"][0]["lastStatus"]["events"] if e["id"]==d["event"]["id"]], [e["syncedFiles"] for e in d["devices"][0]["lastStatus"]["events"] if e["id"]==d["event"]["id"]])'
 PIN=$(grep -o "Pairing PIN: [0-9]*" "$WORK/serve.log" | grep -o "[0-9]*$")
 CTL=$(curl -s -H "content-type: application/json" -d "{\"pin\":\"$PIN\",\"name\":\"smoke\"}" http://127.0.0.1:7432/api/pair | pyget 'd["token"]')
 curl -s -H "authorization: Bearer $CTL" "http://127.0.0.1:7432/api/events/$EID" | pyget 'd["event"]["title"]' >/dev/null || fail "paired controller access"

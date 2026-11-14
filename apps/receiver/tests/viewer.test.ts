@@ -7,7 +7,9 @@ import type { Command, ReceiverState } from "@resonance/shared";
 import { LocalStore } from "../src/localStore.ts";
 import { defaultWebDir, startReceiver, type ReceiverHandle } from "../src/service/index.ts";
 import { buildWeb } from "../src/service/webBuild.ts";
-import { makePdf, makePng, makeWav } from "./fixtures.ts";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { makePdf, makePng, makePptx, makeWav, makeWebPackage } from "./fixtures.ts";
 import { Client, writeLocalEvent } from "./helpers.ts";
 
 /**
@@ -34,6 +36,8 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
   let ctl: Client;
   let fx: Awaited<ReturnType<typeof writeLocalEvent>>;
   let n = 0;
+  let site: http.Server;
+  let siteUrl = "";
 
   async function cmd(command: Command) {
     const id = `t${++n}`;
@@ -93,6 +97,11 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     });
     await gen.close();
 
+    // A stand-in "live website" on loopback.
+    site = http.createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Live</title><h1 id=t>Live site</h1>"));
+    await new Promise<void>((res) => site.listen(0, "127.0.0.1", res));
+    siteUrl = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+
     const dataDir = mkdtempSync(path.join(tmpdir(), "resonance-viewer-"));
     fx = await writeLocalEvent(
       new LocalStore(dataDir),
@@ -103,7 +112,10 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
         { name: "Intro.webm", category: "video", mimeType: "video/webm", content: Buffer.from(webmB64, "base64") },
         { name: "Walk-in.wav", category: "audio", mimeType: "audio/wav", content: makeWav(3) },
         { name: "Welcome.html", category: "web_content", mimeType: "text/html", content: Buffer.from("<!doctype html><h1 id=x>Hello venue</h1>") },
-        { name: "Deck.pptx", category: "presentation", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", content: Buffer.from("PK\u0003\u0004deck") },
+        { name: "Deck.pptx", category: "presentation", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", content: makePptx(3) },
+        { name: "HTML5 deck.zip", category: "web_content", mimeType: "application/zip", content: makeWebPackage() },
+        { name: "Live site", category: "web_content", mimeType: "text/uri-list", content: Buffer.from(siteUrl) },
+        { name: "Old deck.ppt", category: "presentation", mimeType: "application/vnd.ms-powerpoint", content: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]) },
       ],
       [{ title: "Gallery", fileIndexes: [1, 2] }],
     );
@@ -120,6 +132,7 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     ctl?.close();
     await browser?.close();
     await r?.close();
+    site?.close();
   });
 
   const ev = () => fx.eventId;
@@ -206,13 +219,55 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     const frame = page.locator("iframe.web-frame");
     expect(await frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-pointer-lock");
     expect(await page.frameLocator("iframe.web-frame").locator("#x").textContent()).toBe("Hello venue");
+    // the injected helper answers remote navigation
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: true });
   });
 
-  it("reports unsupported PowerPoint honestly and returns to the idle screen", async () => {
-    const ack = await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(6) });
-    expect(ack).toMatchObject({ ok: false, error: expect.stringMatching(/Phase 4/) });
+  it("renders PowerPoint slides in the browser with navigation and zoom", async () => {
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(6) })).toMatchObject({ ok: true });
+    await until((s) => s.current?.category === "presentation" && s.current.pageCount === 3 && s.current.page === 1);
+    await page.locator(".pptx-wrap", { hasText: "Slide 1" }).waitFor();
+    await shot("pptx-slide1");
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: true });
+    await until((s) => s.current?.page === 2);
+    await page.locator(".pptx-wrap", { hasText: "Slide 2" }).waitFor();
+    expect(await cmd({ type: "SEEK", position: 3 })).toMatchObject({ ok: true });
+    await page.locator(".pptx-wrap", { hasText: "Slide 3" }).waitFor();
+    await shot("pptx-slide3");
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: false, error: "Already on the last slide" });
+    expect(await cmd({ type: "SET_ZOOM", zoom: 1.25 })).toMatchObject({ ok: true });
+    await until((s) => s.current?.zoom === 1.25);
+    expect(await cmd({ type: "PLAY" })).toMatchObject({ ok: false });
+  });
+
+  it("explains that legacy .ppt files must be converted", async () => {
+    const ack = await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(9) });
+    expect(ack).toMatchObject({ ok: false, error: expect.stringMatching(/not a \.pptx file/) });
     expect(await visible("#idle")).toBe(true);
     await until((s) => s.current === null);
+  });
+
+  it("runs a ZIP web package with remote navigation", async () => {
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(7) })).toMatchObject({ ok: true });
+    const frame = page.frameLocator("iframe.web-frame");
+    expect(await page.locator("iframe.web-frame").getAttribute("src")).toMatch(/\/web\/.+\/site\/index\.html$/);
+    await frame.locator("#data", { hasText: "package data ok" }).waitFor(); // fetched its own JSON from the sandbox
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: true });
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: true });
+    await frame.locator("#n", { hasText: "2" }).waitFor();
+    expect(await cmd({ type: "PREVIOUS" })).toMatchObject({ ok: true });
+    await frame.locator("#n", { hasText: "1" }).waitFor();
+    await new Promise((res) => setTimeout(res, 300)); // let the out-of-process frame repaint before capturing
+    await shot("web-package");
+    expect(await cmd({ type: "STOP" })).toMatchObject({ ok: true }); // back to the start page
+    await frame.locator("#n", { hasText: "0" }).waitFor();
+  });
+
+  it("shows a live link in a frame in plain-browser mode, without remote navigation", async () => {
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(8) })).toMatchObject({ ok: true });
+    expect(await page.locator("iframe.web-frame").getAttribute("src")).toBe(siteUrl);
+    expect(await page.frameLocator("iframe.web-frame").locator("#t").textContent()).toBe("Live site");
+    expect(await cmd({ type: "NEXT" })).toMatchObject({ ok: false, error: expect.stringMatching(/desktop app/) });
   });
 
   it("closes content back to the idle screen", async () => {

@@ -23,6 +23,7 @@ body.display { background: #000; overflow: hidden; cursor: none; }
 .fill { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; transform-origin: center; transition: transform .2s; }
 .web-frame { border: 0; background: #fff; transform-origin: top left; }
 .pdf-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.pptx-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; transform-origin: center; transition: transform .2s; }
 .pdf-wrap canvas { background: #fff; box-shadow: 0 0 40px rgba(0,0,0,.6); }
 .screen { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh; background: radial-gradient(ellipse at center, #1a1f2b 0%, #050608 70%); text-align: center; padding: 5vw; }
 #holding { z-index: 10; }

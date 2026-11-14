@@ -161,7 +161,12 @@ export interface ResolvedFile {
   name: string;
   category: (typeof FILE_CATEGORIES)[number];
   mimeType: string;
-  /** Receiver-relative URL of the verified local copy. */
+  /**
+   * file:    a verified local file at `url` (receiver-relative)
+   * package: an extracted ZIP web package; `url` is its entry page
+   * link:    a live website; `url` is the external address (needs internet)
+   */
+  kind: "file" | "package" | "link";
   url: string;
 }
 

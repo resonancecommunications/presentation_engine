@@ -10,6 +10,7 @@
  *
  * Follows display hot-plugging, blocks display sleep, autoplays media
  * without a user gesture, and refuses navigation away from the receiver.
+ * Live website links are shown in a native browser view (see webView.ts).
  */
 import { app, BrowserWindow, powerSaveBlocker, screen, shell, type Display } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
@@ -17,6 +18,7 @@ import path from "node:path";
 import { loadConfig, loadDataDir } from "../src/config.ts";
 import { PlatformClient } from "../src/platformClient.ts";
 import { startReceiver, type ReceiverHandle } from "../src/service/index.ts";
+import { installWebView } from "./webView.ts";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.setName("Resonance Receiver");
@@ -56,6 +58,7 @@ async function main() {
   console.log(`[receiver] running on ${receiver.localUrl}; PIN ${receiver.pairing.pin}`);
 
   powerSaveBlocker.start("prevent-display-sleep");
+  installWebView(() => presentation);
   presentation = createPresentationWindow(receiver.localUrl);
   operator = createOperatorWindow(receiver.localUrl, await operatorToken(receiver, dataDir));
   placePresentation();
@@ -90,7 +93,13 @@ function createPresentationWindow(origin: string): BrowserWindow {
     title: "Resonance Display",
     backgroundColor: "#000000",
     autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      preload: path.join(__dirname, "preload.cjs"),
+    },
   });
   lockDown(win, origin);
   void win.loadURL(`${origin}/display`);
