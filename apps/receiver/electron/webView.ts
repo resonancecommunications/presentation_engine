@@ -72,18 +72,27 @@ export function installWebView(getWindow: () => BrowserWindow | null): void {
     fromDisplay(e);
     if (!view) throw new Error("No website is open");
     const wc = view.webContents;
-    const press = (keyCode: string) => {
-      wc.sendInputEvent({ type: "keyDown", keyCode });
-      wc.sendInputEvent({ type: "keyUp", keyCode });
-    };
+    // Key events are dispatched inside the page rather than as OS input: the presentation
+    // window is usually not focused (the operator console is), and OS-level key presses to an
+    // unfocused window are not reliably delivered. Same approach as uploaded web packages.
+    const navigate = (key: "ArrowRight" | "ArrowLeft", dir: 1 | -1) =>
+      wc.executeJavaScript(
+        `(() => {
+          const init = { key: ${JSON.stringify(key)}, code: ${JSON.stringify(key)}, keyCode: ${key === "ArrowRight" ? 39 : 37}, bubbles: true, cancelable: true };
+          const t = document.activeElement || document.body || document.documentElement;
+          t.dispatchEvent(new KeyboardEvent("keydown", init));
+          t.dispatchEvent(new KeyboardEvent("keyup", init));
+          const el = document.scrollingElement || document.documentElement;
+          if (el.scrollHeight > innerHeight + 4) scrollBy({ top: ${dir} * innerHeight * 0.85, behavior: "smooth" });
+        })()`,
+        true,
+      );
     switch (action) {
       case "next":
-        press("Right");
-        await wc.executeJavaScript("window.scrollBy({top: innerHeight * 0.85, behavior: 'smooth'})", true).catch(() => {});
+        await navigate("ArrowRight", 1);
         return;
       case "prev":
-        press("Left");
-        await wc.executeJavaScript("window.scrollBy({top: -innerHeight * 0.85, behavior: 'smooth'})", true).catch(() => {});
+        await navigate("ArrowLeft", -1);
         return;
       case "home":
         return load(homeUrl);

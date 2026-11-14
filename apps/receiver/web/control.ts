@@ -7,10 +7,11 @@ import type { Command, LocalEventSummary, ManifestFile, ReceiverState, ServerMes
  */
 
 interface LocalManifest {
+  revision: string;
   event: { id: string; title: string };
   items: { id: string; title: string; plannedStart: string; fileIds: string[] }[];
   files: ManifestFile[];
-  local: { files: Record<string, { status: string }> };
+  local: { syncedAt: string; files: Record<string, { status: string }> };
 }
 
 const TOKEN_KEY = "resonance.controllerToken";
@@ -150,11 +151,29 @@ function connect() {
   };
 }
 
+let loadingManifest = false;
+
+/**
+ * Loads the selected event's program, and reloads it whenever the receiver
+ * reports a newer sync of that event (files added or replaced, program
+ * changed on the platform) — no page reload needed on the tablet.
+ */
 async function ensureEvent() {
-  if (!state) return;
+  if (!state || loadingManifest) return;
   const ids = state.events.map((e) => e.id);
   if (!selectedEvent || !ids.includes(selectedEvent)) selectedEvent = ids[0] ?? null;
-  if (selectedEvent && manifest?.event.id !== selectedEvent) await loadManifest(selectedEvent);
+  if (!selectedEvent) return;
+  const summary = state.events.find((e) => e.id === selectedEvent);
+  const stale =
+    manifest?.event.id !== selectedEvent ||
+    (summary !== undefined && (summary.revision !== manifest.revision || summary.syncedAt !== manifest.local.syncedAt));
+  if (!stale) return;
+  loadingManifest = true;
+  try {
+    await loadManifest(selectedEvent);
+  } finally {
+    loadingManifest = false;
+  }
 }
 
 async function loadManifest(id: string) {

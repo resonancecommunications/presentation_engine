@@ -12,6 +12,7 @@ import { programItems, type ProgramItem } from "@/db/schema";
 import { conflict, invalidState, notFound } from "@/server/errors";
 import type { SessionUser } from "@/server/auth/session";
 import { logActivity } from "./activity";
+import { notifyReceivers } from "./notify";
 import { assertEditable, getEvent, setEventStatus } from "./events";
 
 export async function listItems(db: DbOrTx, eventId: string): Promise<ProgramItem[]> {
@@ -43,7 +44,7 @@ async function writeOrder(tx: DbOrTx, ids: string[]) {
  * New items are inserted chronologically: after the last item whose planned
  * start is at or before the new one. Manual reordering is preserved otherwise.
  */
-export async function createItem(
+async function createItemUnnotified(
   db: Db,
   user: SessionUser,
   eventId: string,
@@ -81,7 +82,7 @@ export async function createItem(
   });
 }
 
-export async function updateItem(
+async function updateItemUnnotified(
   db: Db,
   user: SessionUser,
   eventId: string,
@@ -126,7 +127,7 @@ export async function updateItem(
   });
 }
 
-export async function deleteItem(db: Db, user: SessionUser, eventId: string, itemId: string) {
+async function deleteItemUnnotified(db: Db, user: SessionUser, eventId: string, itemId: string) {
   const event = await getEvent(db, eventId);
   assertEditable(event);
   const item = await getItem(db, eventId, itemId);
@@ -138,7 +139,7 @@ export async function deleteItem(db: Db, user: SessionUser, eventId: string, ite
   });
 }
 
-export async function reorderItems(db: Db, user: SessionUser, eventId: string, itemIds: string[]) {
+async function reorderItemsUnnotified(db: Db, user: SessionUser, eventId: string, itemIds: string[]) {
   const event = await getEvent(db, eventId);
   assertEditable(event);
   return db.transaction(async (tx) => {
@@ -248,4 +249,32 @@ export async function setItemStatus(
 
     return { item: await getItem(tx, eventId, itemId), autoCompleted };
   });
+}
+
+/** createItem, then tell the event's presentation computers to sync. */
+export async function createItem(db: Db, user: SessionUser, eventId: string, input: ProgramItemCreateInput) {
+  const result = await createItemUnnotified(db, user, eventId, input);
+  await notifyReceivers(db, eventId);
+  return result;
+}
+
+/** updateItem, then tell the event's presentation computers to sync. */
+export async function updateItem(db: Db, user: SessionUser, eventId: string, itemId: string, input: ProgramItemUpdateInput) {
+  const result = await updateItemUnnotified(db, user, eventId, itemId, input);
+  await notifyReceivers(db, eventId);
+  return result;
+}
+
+/** deleteItem, then tell the event's presentation computers to sync. */
+export async function deleteItem(db: Db, user: SessionUser, eventId: string, itemId: string) {
+  const result = await deleteItemUnnotified(db, user, eventId, itemId);
+  await notifyReceivers(db, eventId);
+  return result;
+}
+
+/** reorderItems, then tell the event's presentation computers to sync. */
+export async function reorderItems(db: Db, user: SessionUser, eventId: string, itemIds: string[]) {
+  const result = await reorderItemsUnnotified(db, user, eventId, itemIds);
+  await notifyReceivers(db, eventId);
+  return result;
 }

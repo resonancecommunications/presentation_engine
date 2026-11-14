@@ -159,6 +159,9 @@ describe("readiness", () => {
 describe("relay", () => {
   it("delivers a workspace command to the receiver and returns its result", async () => {
     const dev = await device();
+    // Assigning the computer queued a sync request; collect it first.
+    const first = await call(relayPoll, { headers: bearer(dev.token), url: "http://localhost:3000/api/devices/relay?wait=0" });
+    expect(first.data.messages).toEqual([expect.objectContaining({ kind: "task", task: "sync", eventId })]);
     const poll = call(relayPoll, { headers: bearer(dev.token), url: "http://localhost:3000/api/devices/relay?wait=5" });
     await new Promise((r) => setTimeout(r, 50));
     const fileId = "00000000-0000-4000-8000-000000000001";

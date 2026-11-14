@@ -13,6 +13,7 @@ import { events, programItems, users, type Event } from "@/db/schema";
 import { conflict, invalidState, notFound } from "@/server/errors";
 import type { SessionUser } from "@/server/auth/session";
 import { logActivity } from "./activity";
+import { notifyReceivers } from "./notify";
 import { listItems } from "./programItems";
 import { itemFileMap, listFiles } from "./files";
 import { listEventDevices } from "./devices";
@@ -121,7 +122,7 @@ export async function createEvent(db: Db, user: SessionUser, input: EventCreateI
   });
 }
 
-export async function updateEvent(db: Db, user: SessionUser, id: string, input: EventUpdateInput) {
+async function updateEventUnnotified(db: Db, user: SessionUser, id: string, input: EventUpdateInput) {
   const current = await getEvent(db, id);
   assertEditable(current);
   await assertCoordinatorExists(db, input.coordinatorId);
@@ -197,4 +198,11 @@ export async function deleteEvent(db: Db, id: string) {
     throw invalidState("Only draft events can be deleted. Archive the event instead.");
   }
   await db.delete(events).where(eq(events.id, id));
+}
+
+/** updateEvent, then tell the event's presentation computers to sync. */
+export async function updateEvent(db: Db, user: SessionUser, id: string, input: EventUpdateInput) {
+  const result = await updateEventUnnotified(db, user, id, input);
+  await notifyReceivers(db, id);
+  return result;
 }

@@ -119,7 +119,32 @@ try {
   });
   step("receiver synced the event and the display is connected");
 
+  // ---- a document added after the receiver synced reaches it and the open tablet page within seconds
+  const tabletPage = await browser.newPage({ viewport: { width: 820, height: 1180 } });
+  await tabletPage.goto(`${receiver.localUrl}/control`);
+  await tabletPage.fill('input[inputmode="numeric"]', receiver.pairing.pin);
+  await tabletPage.click('button[type="submit"]');
+  await tabletPage.getByRole("button", { name: "Agenda.pdf" }).waitFor();
+  await page.getByRole("tab", { name: /Files/ }).click();
+  const addedAt = Date.now();
+  await page.locator('input[type="file"][multiple]').setInputFiles([{ name: "Late addition.pdf", mimeType: "application/pdf", buffer: makePdf(1) }]);
+  await page.locator(".item-title", { hasText: "Late addition.pdf" }).waitFor();
+  await page.getByRole("tab", { name: /Program/ }).click();
+  const keynote = page.locator(".card.item", { has: page.locator(".item-title", { hasText: "Keynote" }) });
+  await keynote.getByRole("button", { name: "Edit" }).click();
+  await keynote.getByLabel("Add a file").selectOption({ label: "Late addition.pdf (Document)" });
+  await keynote.getByRole("button", { name: "Save item" }).click();
+  await until(() => receiver!.state.events.some((e) => e.id === eventId && e.syncedFiles === 3), "new file on the presentation computer", 20_000);
+  // Under the Keynote item on the tablet (not just in "Other event files"): the assignment propagated too.
+  await tabletPage
+    .locator(".item", { has: tabletPage.locator("strong", { hasText: "Keynote" }) })
+    .getByRole("button", { name: "Late addition.pdf" })
+    .waitFor({ timeout: 20_000 });
+  step(`new document uploaded + assigned → on the presentation computer and under its item on the open tablet page in ${((Date.now() - addedAt) / 1000).toFixed(1)} s`);
+  await tabletPage.close();
+
   // ---- readiness turns green
+  await page.getByRole("tab", { name: /Presentation/ }).click();
   await page.getByRole("button", { name: "Re-check" }).click();
   await page.locator(".ready-banner", { hasText: "Ready to start" }).waitFor({ timeout: 30_000 });
   await shot(page, "2-presentation-readiness");

@@ -82,6 +82,8 @@ describe.skipIf(!electronPath || !existsSync(electronPath) || process.env.SKIP_E
       RESONANCE_DATA_DIR: dataDir,
       RESONANCE_HIDE_WINDOWS: "1",
       RESONANCE_PORT: String(PORT),
+      // Own profile: does not collide with a Resonance Receiver already running on this computer.
+      RESONANCE_USER_DATA: path.join(dataDir, "electron-profile"),
     });
     app = await electron.launch({ executablePath: electronPath!, args: [appDir], env, timeout: 60_000 });
 

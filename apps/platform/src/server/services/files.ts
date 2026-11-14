@@ -24,6 +24,7 @@ import { getStorage, maxUploadBytes } from "@/server/storage/storage";
 import { logActivity } from "./activity";
 import { assertEditable, getEvent } from "./events";
 import { listItems } from "./programItems";
+import { notifyReceivers } from "./notify";
 
 const storageKey = (eventId: string, fileId: string, version: number) => `events/${eventId}/${fileId}/v${version}`;
 
@@ -81,6 +82,7 @@ export async function uploadNewFile(db: Db, user: SessionUser, eventId: string, 
       await storage.commit(ingested.tempId, key);
       return file!.id;
     });
+    await notifyReceivers(db, eventId);
     return getFile(db, fileId);
   } catch (err) {
     await storage.discard(ingested.tempId);
@@ -130,6 +132,7 @@ export async function uploadNewVersion(db: Db, user: SessionUser, fileId: string
       });
       await storage.commit(ingested.tempId, key);
     });
+    await notifyReceivers(db, file.eventId);
     return getFile(db, fileId);
   } catch (err) {
     await storage.discard(ingested.tempId);
@@ -235,6 +238,7 @@ export async function renameFile(db: Db, user: SessionUser, fileId: string, disp
     await tx.update(eventFiles).set({ displayName, updatedAt: new Date() }).where(eq(eventFiles.id, fileId));
     await logActivity(tx, file.eventId, user.id, "file.renamed", { fileId, from: file.displayName, to: displayName });
   });
+  await notifyReceivers(db, file.eventId);
   return getFile(db, fileId);
 }
 
@@ -248,6 +252,7 @@ export async function deleteFile(db: Db, user: SessionUser, fileId: string) {
   });
   const storage = getStorage();
   await Promise.all(versions.map((v) => storage.delete(v.key).catch(() => {})));
+  await notifyReceivers(db, file.eventId);
 }
 
 /** Replaces the ordered list of files assigned to a program item. */
@@ -273,6 +278,7 @@ export async function setItemFiles(db: Db, user: SessionUser, eventId: string, i
     }
     await logActivity(tx, eventId, user.id, "item.files_changed", { itemId, title: item.title, fileCount: unique.length });
   });
+  await notifyReceivers(db, eventId);
   return { itemId, fileIds: unique };
 }
 

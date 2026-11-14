@@ -5,6 +5,7 @@ import type { Db } from "@/db/client";
 import { deviceFileStatus, devices, eventDevices, eventFiles, events } from "@/db/schema";
 import { forbidden, invalidState, notFound } from "@/server/errors";
 import { logActivity } from "./activity";
+import { notifyReceivers } from "./notify";
 import type { SessionUser } from "@/server/auth/session";
 import { assertEditable, getEvent } from "./events";
 import { getRelay } from "@/server/relay";
@@ -117,7 +118,7 @@ export async function listEventDevices(db: Db, eventId: string) {
   }));
 }
 
-export async function setEventDevices(db: Db, user: SessionUser, eventId: string, deviceIds: string[]) {
+async function setEventDevicesUnnotified(db: Db, user: SessionUser, eventId: string, deviceIds: string[]) {
   assertEditable(await getEvent(db, eventId));
   const unique = [...new Set(deviceIds)];
   if (unique.length) {
@@ -185,4 +186,11 @@ export async function recordSyncReport(db: Db, device: DeviceInfo, report: SyncR
       });
   }
   return { recorded: rows.length };
+}
+
+/** setEventDevices, then tell the event's presentation computers to sync. */
+export async function setEventDevices(db: Db, user: SessionUser, eventId: string, deviceIds: string[]) {
+  const result = await setEventDevicesUnnotified(db, user, eventId, deviceIds);
+  await notifyReceivers(db, eventId);
+  return result;
 }

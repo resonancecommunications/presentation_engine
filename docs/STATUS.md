@@ -93,6 +93,21 @@ _Last updated: 2026-11-14 (session 6)_
 - [x] Connection/sync badge in the header ("Offline · N changes waiting", "All changes saved")
 - [x] Online-only actions clearly locked while offline (schedule structure, uploads, assignments, relay)
 
+## Fixes after session 6
+
+- **New documents did not reach presentation computers or tablets until much later** (reported by
+  Resonance). Cause: receivers only synced at start-up and every 5 minutes, and the tablet's live control
+  page loaded the program once. Fix: every change to an event's files or program (upload, new version,
+  rename, delete, web link, item ↔ file assignment, program items, event details, computer assignment)
+  now sends an immediate sync request to its assigned receivers over the relay; the tablet page reloads
+  the program after each newer sync. Measured in the UI check: upload + assign → file on the
+  presentation computer and under its item on the open tablet page in ~0.5 s. Confirmed the check fails
+  with the fix disabled.
+- Live web links: Next/Previous are now delivered inside the page (not as OS key presses), so they work
+  while the operator console has keyboard focus.
+- The desktop app accepts `RESONANCE_USER_DATA` (separate profile), so its tests — or a second receiver —
+  can run beside a receiver already running on the same computer.
+
 ## Verification (session 6)
 
 - `pnpm test`: **147 tests** (shared 17, platform 72, receiver 58) — incl. 11 sync tests (order,

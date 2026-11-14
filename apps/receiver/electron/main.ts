@@ -22,6 +22,8 @@ import { installWebView } from "./webView.ts";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.setName("Resonance Receiver");
+// Separate profile (and single-instance lock) — lets tests or a second receiver run beside the real one.
+if (process.env.RESONANCE_USER_DATA) app.setPath("userData", process.env.RESONANCE_USER_DATA);
 
 const HIDE = process.env.RESONANCE_HIDE_WINDOWS === "1"; // automated launch checks
 const FORCE_FULLSCREEN = process.argv.includes("--fullscreen");
