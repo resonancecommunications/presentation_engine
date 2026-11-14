@@ -10,6 +10,8 @@ projector / LED screen. It:
   and executes its commands, with acknowledgements
 - works with **no internet** during the event (local files + LAN only)
 
+Step-by-step guide for running the desktop app: [docs/DESKTOP_APP.md](../../docs/DESKTOP_APP.md).
+
 ## Set up a presentation computer
 
 1. Platform: **Devices → Register a presentation computer**, copy the token (shown once).

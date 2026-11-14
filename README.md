@@ -68,4 +68,6 @@ Run the server on a machine on the venue/office network and open
 `http://<machine-ip>:3000` on the tablet. Session cookies get the `Secure`
 flag only over HTTPS, so plain-HTTP LAN access works (see `COOKIE_SECURE`).
 
+To run the presentation computer's desktop app, see [docs/DESKTOP_APP.md](docs/DESKTOP_APP.md).
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/STATUS.md](docs/STATUS.md).
