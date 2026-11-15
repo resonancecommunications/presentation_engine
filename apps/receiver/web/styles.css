@@ -30,6 +30,15 @@ body.display { background: #000; overflow: hidden; cursor: none; }
 #interaction, #offline { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 10px 18px; border-radius: 999px; background: rgba(0,0,0,.78); color: #fff; font-size: 15px; font-weight: 500; cursor: pointer; }
 #interaction { background: var(--teal); color: var(--deep); }
 
+/* fit modes per screen (LED walls, portrait screens) */
+body[data-fit="cover"] .fill { object-fit: cover; }
+body[data-fit="stretch"] .fill { object-fit: fill; }
+
+/* Identify: the screen's number, big, for a few seconds */
+#identify { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vmin; background: rgba(3,20,15,.86); color: #fff; pointer-events: none; }
+#identify-number { font-family: var(--font-display); font-weight: 700; font-size: 40vmin; line-height: 1; color: var(--teal); }
+#identify-label { font-family: var(--font-display); font-size: 6vmin; }
+
 /* stage timer (over content and the holding screen) */
 #timer { position: fixed; z-index: 15; display: flex; flex-direction: column; align-items: center; color: #fff; font-variant-numeric: tabular-nums; pointer-events: none; }
 #timer-time { font-family: var(--font-display); font-weight: 600; line-height: 1; letter-spacing: -.02em; }
@@ -156,6 +165,16 @@ button.status-chip:hover:not(:disabled) { background: var(--surface-3); }
 .pin { font-family: var(--font-display); font-size: 2.2rem; letter-spacing: .25em; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-text); }
 
 .check-line { display: flex; gap: 10px; align-items: center; font-size: var(--text-sm); }
+
+/* several screens */
+.screen-switch { display: flex; width: 100%; overflow-x: auto; }
+.screen-switch > button { flex: 1 1 0; justify-content: center; gap: 7px; white-space: nowrap; }
+.screen-switch .dot { width: 7px; height: 7px; box-shadow: none; }
+.screen-tag { margin-left: auto; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: var(--text-xs); font-weight: 700; background: var(--info-soft); color: var(--info-text); }
+.screen-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.screen-num { width: 34px; height: 34px; border-radius: var(--r-sm); display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; background: var(--accent-soft); color: var(--accent-text); }
+.screen-row input { min-height: 36px; padding: 6px 10px; }
+@media (max-width: 520px) { .screen-row { grid-template-columns: 34px minmax(0, 1fr); } .screen-row .seg { grid-column: 1 / -1; } }
 .pair-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
 .qr { width: 184px; height: 184px; padding: 10px; background: #fff; border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border); }
 .qr svg { width: 100%; height: 100%; display: block; }

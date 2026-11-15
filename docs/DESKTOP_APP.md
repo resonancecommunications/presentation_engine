@@ -199,6 +199,30 @@ All run in `apps/receiver`:
 
 Example: `RESONANCE_PORT=7500 pnpm app`.
 
+## Several screens (projector, LED wall, confidence monitor)
+
+Connect each screen as an **extended** display (not mirrored). The app opens
+one presentation window per external screen, numbered left to right, and
+**each shows its own content**.
+
+- **Choosing a screen:** live control, the operator console and the
+  platform's Live tab show a switcher above the stage controls ("1 · Screen 1",
+  "2 · Screen 2"). Files, Previous / Next, the holding screen and Show / Hide
+  for the timer apply to the chosen screen. A file shown on another screen
+  carries that screen's number in the program.
+- **Each screen has its own holding screen.** A red banner appears for every
+  screen that is held, each with its own **Return to event**.
+- **Names and fit (desktop app, System → Screens):**
+  - give each screen a name, for example "LED wall" or "Confidence monitor";
+  - choose how content meets a screen of a different shape:
+    - **Fit** (default): the whole slide is visible, with bars;
+    - **Fill**: fills the screen and crops the edges, for wide LED walls;
+    - **Stretch**: fills the screen and distorts the content.
+  - **Identify** shows each screen's number and name on it for 3 seconds.
+- Names and fit are kept on this computer for each screen. Unplugging a screen
+  closes its window; the others keep running. With only the laptop screen,
+  there is one window, as before.
+
 ## Removing a finished event from the computer
 
 Event files stay on the computer after the event, so a show can always run

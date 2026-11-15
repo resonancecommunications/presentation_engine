@@ -152,6 +152,116 @@ describe("pairing and access", () => {
   });
 });
 
+describe("several screens", () => {
+  const twoScreens = () =>
+    r.setScreens([
+      { id: "11", label: "EPSON", width: 1920, height: 1080, primary: false, presentation: true },
+      { id: "22", label: "LED", width: 3840, height: 1080, primary: false, presentation: true },
+      { id: "1", label: "Built-in", width: 1512, height: 982, primary: true, presentation: false },
+    ]);
+  const screenDisplay = async (screen: string) => {
+    const d = await Client.open(wsUrl, { type: "hello", role: "display", screen });
+    await d.next("welcome");
+    return d;
+  };
+  /** No execute with this id reaches the display (a timed-out wait only ever matches this id). */
+  const noMessage = (d: Client, id: string, ms = 250) =>
+    d.next("execute", (m) => m.id === id, ms).then(
+      () => false,
+      () => true,
+    );
+
+  it("numbers the presentation screens and routes each command to its screen", async () => {
+    twoScreens();
+    expect(r.state.screens.map((x) => [x.id, x.number, x.label, x.width])).toEqual([
+      ["11", 1, "Screen 1", 1920],
+      ["22", 2, "Screen 2", 3840],
+    ]);
+    const c = await controller();
+    const a = await screenDisplay("11");
+    const b = await screenDisplay("22");
+    expect(r.state.screens.every((x) => x.connected)).toBe(true);
+
+    c.send({ type: "command", id: "o2", command: { type: "OPEN_FILE", eventId: fx.eventId, fileId: fx.fileIds[0], screen: "22" } });
+    const exec = await b.next("execute");
+    expect(exec.file?.name).toBe("agenda.pdf");
+    expect(await noMessage(a, "o2")).toBe(true);
+    b.send({ type: "result", id: "o2", ok: true });
+    expect(await c.next("ack", (m) => m.id === "o2")).toMatchObject({ ok: true });
+    b.send({ type: "status", current: { eventId: fx.eventId, fileId: fx.fileIds[0], itemId: null, name: "agenda.pdf", category: "document", page: 1, pageCount: 3, playback: "idle", position: null, duration: null, volume: null, zoom: "fit", error: null } });
+    await new Promise((res) => setTimeout(res, 50));
+    expect(r.state.screens[1]!.current?.name).toBe("agenda.pdf");
+    expect(r.state.current).toBeNull(); // single-screen fields follow the main screen (1)
+
+    // no screen named: the main screen
+    c.send({ type: "command", id: "n1", command: { type: "NEXT" } });
+    await a.next("execute", (m) => m.id === "n1");
+    expect(await noMessage(b, "n1")).toBe(true);
+
+    c.send({ type: "command", id: "x1", command: { type: "NEXT", screen: "99" } });
+    expect(await c.next("ack", (m) => m.id === "x1")).toMatchObject({ ok: false, error: expect.stringMatching(/Unknown screen/) });
+  });
+
+  it("keeps a holding screen and the timer per screen", async () => {
+    twoScreens();
+    const c = await controller();
+    const a = await screenDisplay("11");
+    const b = await screenDisplay("22");
+    c.send({ type: "command", id: "h1", command: { type: "SHOW_HOLDING_SCREEN", message: "Back soon", screen: "22" } });
+    await b.next("execute", (m) => m.id === "h1");
+    expect(r.state.screens.map((x) => x.holding.active)).toEqual([false, true]);
+    expect(r.state.holding.active).toBe(false);
+
+    c.send({ type: "command", id: "t1", command: { type: "TIMER", action: "SHOW", screen: "22" } });
+    expect(await c.next("ack", (m) => m.id === "t1")).toMatchObject({ ok: true });
+    for (const d of [a, b]) expect((await d.next("timer")).timer.screens).toEqual(["22"]);
+    expect(r.state.timer.visible).toBe(true);
+
+    // a screen that reconnects gets its own holding screen back
+    b.ws.close();
+    await new Promise((res) => setTimeout(res, 100));
+    expect(r.state.screens[1]!.connected).toBe(false);
+    const b2 = await Client.open(wsUrl, { type: "hello", role: "display", screen: "22" });
+    const welcome = await b2.next("welcome");
+    expect(welcome.state.screens.find((x) => x.id === "22")?.holding).toEqual({ active: true, message: "Back soon" });
+  });
+
+  it("fails only the commands of a screen that disconnects", async () => {
+    twoScreens();
+    const c = await controller();
+    const a = await screenDisplay("11");
+    const b = await screenDisplay("22");
+    c.send({ type: "command", id: "p1", command: { type: "NEXT", screen: "22" } });
+    c.send({ type: "command", id: "p2", command: { type: "NEXT", screen: "11" } });
+    await b.next("execute");
+    await a.next("execute");
+    b.ws.close();
+    expect(await c.next("ack", (m) => m.id === "p1")).toMatchObject({ ok: false, error: expect.stringMatching(/disconnected/) });
+    a.send({ type: "result", id: "p2", ok: true });
+    expect(await c.next("ack", (m) => m.id === "p2")).toMatchObject({ ok: true });
+  });
+
+  it("lets the operator name screens, choose a fit mode (kept across restarts) and identify them", async () => {
+    twoScreens();
+    const b = await screenDisplay("22");
+    const op = await r.pairing.issue("Operator console");
+    const post = (path: string, body: unknown) =>
+      fetch(`${base}/api/screens/${path}`, { method: "POST", headers: { authorization: `Bearer ${op}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await post("22", { label: "LED wall", fit: "cover" })).status).toBe(200);
+    const msg = await b.next("screen", (m) => m.screen.fit === "cover");
+    expect(msg.screen).toMatchObject({ id: "22", number: 2, label: "LED wall", fit: "cover" });
+    expect(r.state.screens[1]).toMatchObject({ label: "LED wall", fit: "cover" });
+    expect((await post("22", { fit: "sideways" })).status).toBe(400);
+    expect((await post("77", { fit: "cover" })).status).toBe(404);
+    expect((await post("identify", {})).status).toBe(200);
+    await b.next("identify");
+
+    const { ScreenSettings } = await import("../src/service/screens.ts");
+    const saved = await ScreenSettings.open(path.dirname(path.dirname(store.eventDir(fx.eventId))));
+    expect(saved.get("22")).toEqual({ label: "LED wall", fit: "cover" });
+  });
+});
+
 describe("command routing", () => {
   it("fails fast when no display is connected", async () => {
     const c = await controller();

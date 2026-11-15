@@ -32,8 +32,16 @@ export const COMMAND_TYPES = [
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
+/** Fit modes for a screen whose shape differs from the content (LED walls, portrait screens). */
+export const SCREEN_FITS = ["contain", "cover", "stretch"] as const;
+export type ScreenFit = (typeof SCREEN_FITS)[number];
+
+/** Every command may name the screen it is for; without one it goes to the main screen. */
+const sc = { screen: z.string().min(1).max(64).optional() };
+
 export const commandSchema = z.discriminatedUnion("type", [
   z.object({
+    ...sc,
     type: z.literal("OPEN_FILE"),
     eventId: z.uuid(),
     fileId: z.uuid(),
@@ -41,28 +49,31 @@ export const commandSchema = z.discriminatedUnion("type", [
     itemId: z.uuid().optional(),
     autoplay: z.boolean().optional(),
   }),
-  z.object({ type: z.literal("CLOSE_FILE") }),
+  z.object({ ...sc, type: z.literal("CLOSE_FILE") }),
   z.object({
+    ...sc,
     type: z.literal("PLAY"),
     /** Image slideshow interval in seconds. */
     intervalSeconds: z.number().min(1).max(600).optional(),
   }),
-  z.object({ type: z.literal("PAUSE") }),
-  z.object({ type: z.literal("RESUME") }),
-  z.object({ type: z.literal("STOP") }),
-  z.object({ type: z.literal("NEXT") }),
-  z.object({ type: z.literal("PREVIOUS") }),
+  z.object({ ...sc, type: z.literal("PAUSE") }),
+  z.object({ ...sc, type: z.literal("RESUME") }),
+  z.object({ ...sc, type: z.literal("STOP") }),
+  z.object({ ...sc, type: z.literal("NEXT") }),
+  z.object({ ...sc, type: z.literal("PREVIOUS") }),
   z.object({
+    ...sc,
     type: z.literal("SEEK"),
     /** Seconds for audio/video; 1-based page / slide / image number for paged content. */
     position: z.number().min(0),
   }),
-  z.object({ type: z.literal("SET_VOLUME"), volume: z.number().min(0).max(1) }),
-  z.object({ type: z.literal("SET_ZOOM"), zoom: z.union([z.literal("fit"), z.number().min(0.1).max(8)]) }),
-  z.object({ type: z.literal("SHOW_HOLDING_SCREEN"), message: z.string().max(200).optional() }),
-  z.object({ type: z.literal("RETURN_TO_EVENT") }),
+  z.object({ ...sc, type: z.literal("SET_VOLUME"), volume: z.number().min(0).max(1) }),
+  z.object({ ...sc, type: z.literal("SET_ZOOM"), zoom: z.union([z.literal("fit"), z.number().min(0.1).max(8)]) }),
+  z.object({ ...sc, type: z.literal("SHOW_HOLDING_SCREEN"), message: z.string().max(200).optional() }),
+  z.object({ ...sc, type: z.literal("RETURN_TO_EVENT") }),
   /** Stage countdown timer; handled by the receiver itself (see timer.ts). */
   z.object({
+    ...sc,
     type: z.literal("TIMER"),
     action: z.enum(TIMER_ACTIONS),
     seconds: z.number().int().min(-TIMER_MAX_SECONDS).max(TIMER_MAX_SECONDS).optional(),
@@ -107,6 +118,22 @@ export const screenInfoSchema = z.object({
 });
 export type ScreenInfo = z.infer<typeof screenInfoSchema>;
 
+/** One presentation screen (a display window) and what it shows. */
+export interface ScreenState {
+  /** Electron display id, or "main" in plain-browser mode. */
+  id: string;
+  /** 1-based, left to right. */
+  number: number;
+  label: string;
+  connected: boolean;
+  current: DisplayContent | null;
+  holding: { active: boolean; message: string | null };
+  needsInteraction: boolean;
+  fit: ScreenFit;
+  width: number | null;
+  height: number | null;
+}
+
 export interface LocalEventSummary {
   id: string;
   title: string;
@@ -142,8 +169,11 @@ export interface ReceiverState {
     /** Browser blocked autoplay with sound; an operator must click the display once. */
     needsInteraction: boolean;
   };
+  /** The main screen's content (kept for single-screen clients; see `screens`). */
   current: DisplayContent | null;
   holding: { active: boolean; message: string | null };
+  /** Every presentation screen, in order; the first connected one is the main screen. */
+  screens: ScreenState[];
   timer: TimerState;
   events: LocalEventSummary[];
   controllers: number;
@@ -153,7 +183,7 @@ export interface ReceiverState {
 
 export const clientHelloSchema = z.discriminatedUnion("role", [
   z.object({ type: z.literal("hello"), role: z.literal("controller"), token: z.string().min(1).max(200) }),
-  z.object({ type: z.literal("hello"), role: z.literal("display") }),
+  z.object({ type: z.literal("hello"), role: z.literal("display"), screen: z.string().min(1).max(64).optional() }),
 ]);
 
 export const controllerMessageSchema = z.object({
@@ -194,6 +224,10 @@ export type ServerMessage =
   | { type: "state"; state: ReceiverState; serverTime: number }
   /** To the display: the timer changed. */
   | { type: "timer"; timer: TimerState }
+  /** To a display: its screen's settings (label, number, fit) changed. */
+  | { type: "screen"; screen: ScreenState }
+  /** To every display: show its number for a few seconds (operator's Identify). */
+  | { type: "identify" }
   | { type: "ack"; id: string; ok: boolean; error: string | null }
   | {
       type: "execute";

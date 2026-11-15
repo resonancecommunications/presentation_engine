@@ -214,6 +214,9 @@ _Last updated: 2026-11-14 (session 6)_
   in; **New PIN** invalidates old photos of it.
 - **Event report** (new): Report tab with planned vs actual per day and for the whole event, notes and
   photos, a prompt when a day or the event completes, and a printable PDF (ADR-27).
+- **Several screens** (new): one window per external screen, each with its own content, holding screen
+  and timer visibility; a screen switcher in live control and the Live tab; per-screen names and fit
+  modes (Fit / Fill / Stretch) with Identify, for LED walls and odd shapes (ADR-28).
 
 ## Known issues / limitations
 

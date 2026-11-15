@@ -99,6 +99,16 @@ export interface ReceiverStatusSnapshot {
   display?: { connected: boolean; needsInteraction: boolean; screens: { label: string; primary: boolean; presentation: boolean }[] | null };
   current?: { name: string; category: string; playback: string; page: number | null; pageCount: number | null; fileId?: string } | null;
   holding?: { active: boolean; message: string | null };
+  /** Every presentation screen (receivers with several screens; each shows its own content). */
+  screens?: {
+    id: string;
+    number: number;
+    label: string;
+    connected: boolean;
+    holding: { active: boolean; message: string | null };
+    fit: string;
+    current: { name: string; category: string; playback: string; page: number | null; pageCount: number | null; fileId?: string } | null;
+  }[];
   timer?: TimerState;
   events?: { id: string; title: string; totalFiles: number; syncedFiles: number; ready: boolean; syncedAt: string }[];
   controllers?: number;

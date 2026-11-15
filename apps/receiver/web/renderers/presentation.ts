@@ -1,3 +1,4 @@
+import { fitElement } from "../fit";
 import { PptxViewer, RECOMMENDED_ZIP_LIMITS } from "@aiden0z/pptx-renderer";
 import type { Command, ResolvedFile } from "@resonance/shared";
 import { baseStatus, Unsupported, type RenderContext, type Renderer, type RendererStatus } from "./types";
@@ -43,13 +44,23 @@ export class PresentationRenderer implements Renderer {
       throw new Error(`Cannot open presentation "${file.name}": ${(err as Error).message}`);
     }
     if (this.viewer.slideCount === 0) throw new Error(`"${file.name}" has no slides`);
+    this.applyFit();
+    window.addEventListener("resize", this.onResize);
     ctx.onChange();
   }
 
   private async go(index: number) {
     await this.viewer!.renderSlide(index);
+    this.applyFit();
     this.ctx.onChange();
   }
+
+  /** Cover / stretch for screens whose shape differs from the slides (the slide is rendered "contain"). */
+  private applyFit() {
+    fitElement(this.wrap.firstElementChild, this.ctx.stage);
+  }
+
+  private onResize = () => this.applyFit();
 
   async command(cmd: Command) {
     const v = this.viewer!;
@@ -87,6 +98,7 @@ export class PresentationRenderer implements Renderer {
   suspend() {}
 
   close() {
+    window.removeEventListener("resize", this.onResize);
     this.viewer?.destroy();
     this.viewer = null;
     this.wrap?.remove();

@@ -45,7 +45,7 @@ describe.skipIf(!electronPath || !existsSync(electronPath) || process.env.SKIP_E
   /** Runs in Electron's main process: details of the live-link views on the presentation window. */
   const views = () =>
     app.evaluate(async ({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith("/display"))!;
+      const win = BrowserWindow.getAllWindows().find((w) => /\/display(\?|$)/.test(w.webContents.getURL()))!;
       return Promise.all(
         win.contentView.children.map(async (v) => {
           const wc = (v as Electron.WebContentsView).webContents;

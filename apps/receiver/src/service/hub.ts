@@ -6,12 +6,16 @@ import {
   controllerMessageSchema,
   displayMessageSchema,
   applyTimer,
+  MAIN_SCREEN,
   type Command,
   type ReceiverState,
+  type ScreenFit,
+  type ScreenState,
   type ServerMessage,
 } from "@resonance/shared";
 import type { LocalStore } from "../localStore.ts";
 import type { PairingStore } from "./pairing.ts";
+import type { ScreenSettings } from "./screens.ts";
 import { resolveLocalFile, resolvePlaylist } from "./localFiles.ts";
 import { isLoopback } from "./net.ts";
 
@@ -20,10 +24,14 @@ import { isLoopback } from "./net.ts";
  *
  * Roles (declared in the first "hello" message):
  *  - controller: tablet or operator console, authenticated by a paired token
- *  - display:    the fullscreen viewer; accepted only from this computer (loopback)
+ *  - display:    a fullscreen viewer, one per presentation screen; accepted
+ *                only from this computer (loopback)
  *
- * Commands are acknowledged only after the display executed them. Duplicate
- * ids (client retries) are answered from a cache instead of executing twice.
+ * Each screen shows its own content. A command names its screen (`screen`);
+ * without one it goes to the main screen (the first connected), so
+ * single-screen clients keep working. Commands are acknowledged only after
+ * the screen's display executed them. Duplicate ids (client retries) are
+ * answered from a cache instead of executing twice.
  */
 
 type Ack = Extract<ServerMessage, { type: "ack" }>;
@@ -33,6 +41,15 @@ type Reply = (ack: Ack) => void;
 interface Pending {
   reply: Reply;
   timer: NodeJS.Timeout;
+  screen: string;
+}
+
+/** A presentation screen as the desktop shell reports it. */
+export interface KnownScreen {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
 }
 
 const HELLO_TIMEOUT_MS = 5000;
@@ -41,10 +58,14 @@ const STATE_THROTTLE_MS = 200;
 
 export class Hub {
   private controllers = new Set<WebSocket>();
-  private display: WebSocket | null = null;
+  private displays = new Map<string, WebSocket>();
   private pending = new Map<string, Pending>();
   private acks = new Map<string, Ack>();
   private broadcastTimer: NodeJS.Timeout | null = null;
+  /** Screen state by id (kept while a screen is unplugged, e.g. its holding screen). */
+  private byId = new Map<string, ScreenState>();
+  /** Screens reported by the desktop shell, in order (null in plain-browser mode). */
+  private known: KnownScreen[] | null = null;
   /** Called whenever state changes (heartbeat snapshot, operator UI…). */
   onStateChange: (state: ReceiverState) => void = () => {};
 
@@ -53,11 +74,86 @@ export class Hub {
     private readonly store: LocalStore,
     private readonly pairing: PairingStore,
     private readonly commandTimeoutMs = COMMAND_TIMEOUT_MS,
-  ) {}
+    private readonly settings: ScreenSettings | null = null,
+  ) {
+    this.rebuildScreens();
+  }
 
   get displayConnected(): boolean {
-    return this.display !== null;
+    return this.displays.size > 0;
   }
+
+  /** The screen commands without a `screen` go to: the first connected one. */
+  mainScreen(): string {
+    const screens = this.state.screens;
+    return (screens.find((s) => s.connected) ?? screens[0])?.id ?? MAIN_SCREEN;
+  }
+
+  // ---------------------------------------------------------------- screens
+
+  /** The desktop shell's presentation screens, in display order (left to right). */
+  setKnownScreens(screens: KnownScreen[] | null): void {
+    this.known = screens;
+    this.rebuildScreens();
+    this.changed();
+  }
+
+  private screen(id: string): ScreenState {
+    let s = this.byId.get(id);
+    if (!s) {
+      s = { id, number: 0, label: "", connected: false, current: null, holding: { active: false, message: null }, needsInteraction: false, fit: "contain", width: null, height: null };
+      this.byId.set(id, s);
+    }
+    return s;
+  }
+
+  /** Recomputes order, numbers, labels and fit; mirrors the main screen into the legacy fields. */
+  private rebuildScreens(): void {
+    const ids = this.known ? this.known.map((k) => k.id) : [];
+    for (const id of this.displays.keys()) if (!ids.includes(id)) ids.push(id);
+    // A held screen that is not connected right now (e.g. before its display starts).
+    for (const [id, s] of this.byId) if (!ids.includes(id) && s.holding.active && !this.known) ids.push(id);
+    const screens = ids.map((id, i) => {
+      const s = this.screen(id);
+      const k = this.known?.find((x) => x.id === id);
+      const setting = this.settings?.get(id) ?? {};
+      s.number = i + 1;
+      s.connected = this.displays.has(id);
+      s.label = setting.label ?? (ids.length > 1 ? `Screen ${i + 1}` : "Projector");
+      s.fit = setting.fit ?? "contain";
+      s.width = k?.width ?? null;
+      s.height = k?.height ?? null;
+      return s;
+    });
+    this.state.screens = screens;
+    this.mirrorMain();
+    for (const [id, ws] of this.displays) send(ws, { type: "screen", screen: this.screen(id) });
+  }
+
+  /** Single-screen fields (older platform builds, the readiness checks) follow the main screen. */
+  private mirrorMain(): void {
+    const main = this.byId.get(this.mainScreen());
+    this.state.display.connected = this.displays.size > 0;
+    this.state.display.needsInteraction = this.state.screens.some((s) => s.connected && s.needsInteraction);
+    this.state.current = main?.current ?? null;
+    this.state.holding = main ? { ...main.holding } : { active: false, message: null };
+  }
+
+  /** Operator: label and fit mode for one screen (kept across restarts). */
+  async updateScreen(id: string, patch: { label?: string; fit?: ScreenFit }): Promise<ScreenState> {
+    if (!this.state.screens.some((s) => s.id === id)) throw new Error("Unknown screen");
+    await this.settings?.set(id, { ...(patch.label !== undefined ? { label: patch.label.trim().slice(0, 60) } : {}), ...(patch.fit ? { fit: patch.fit } : {}) });
+    this.rebuildScreens();
+    this.changed();
+    return this.screen(id);
+  }
+
+  /** Operator: every screen shows its number for a few seconds. */
+  identifyScreens(): void {
+    for (const ws of this.displays.values()) send(ws, { type: "identify" });
+  }
+
+  // ---------------------------------------------------------------- connections
 
   handleConnection(ws: WebSocket, req: IncomingMessage): void {
     const helloTimer = setTimeout(() => ws.close(4000, "hello expected"), HELLO_TIMEOUT_MS);
@@ -67,7 +163,7 @@ export class Hub {
       if (!hello.success) return ws.close(4001, "invalid hello");
       if (hello.data.role === "display") {
         if (!isLoopback(req.socket.remoteAddress)) return ws.close(4003, "display must run on this computer");
-        this.attachDisplay(ws);
+        this.attachDisplay(ws, hello.data.screen ?? MAIN_SCREEN);
       } else {
         if (!this.pairing.verify(hello.data.token)) return ws.close(4003, "not paired");
         this.attachController(ws);
@@ -88,20 +184,21 @@ export class Hub {
     });
   }
 
-  private attachDisplay(ws: WebSocket) {
-    if (this.display) this.display.close(4002, "replaced by a newer display");
-    this.display = ws;
-    this.state.display.connected = true;
+  private attachDisplay(ws: WebSocket, screenId: string) {
+    this.displays.get(screenId)?.close(4002, "replaced by a newer display");
+    this.displays.set(screenId, ws);
+    this.rebuildScreens();
     send(ws, { type: "welcome", role: "display", state: this.state, serverTime: Date.now() });
     this.changed();
-    ws.on("message", (raw) => this.onDisplayMessage(raw.toString()));
+    ws.on("message", (raw) => this.onDisplayMessage(screenId, raw.toString()));
     ws.on("close", () => {
-      if (this.display !== ws) return;
-      this.display = null;
-      this.state.display.connected = false;
-      this.state.display.needsInteraction = false;
-      this.state.current = null;
-      for (const [id, p] of this.pending) this.finish(id, p, false, "Display disconnected");
+      if (this.displays.get(screenId) !== ws) return;
+      this.displays.delete(screenId);
+      const s = this.screen(screenId);
+      s.needsInteraction = false;
+      s.current = null;
+      for (const [id, p] of this.pending) if (p.screen === screenId) this.finish(id, p, false, "Display disconnected");
+      this.rebuildScreens();
       this.changed();
     });
   }
@@ -130,31 +227,40 @@ export class Hub {
   }
 
   private async execute(controller: Reply, id: string, command: Command) {
+    if (command.screen && !this.state.screens.some((s) => s.id === command.screen)) {
+      return this.reply(controller, id, false, "Unknown screen — it may have been disconnected");
+    }
+    const screenId = command.screen ?? this.mainScreen();
+    const scr = this.screen(screenId);
+    const named = this.state.screens.length > 1 ? `${scr.label}: ` : "";
+
     // The timer lives on the receiver: it keeps running while hidden or while
-    // the display reconnects, so it is acknowledged here, not by the display.
+    // a display reconnects, so it is acknowledged here, not by a display.
     if (command.type === "TIMER") {
-      const { type: _type, ...timerCommand } = command;
-      const next = applyTimer(this.state.timer, timerCommand, Date.now());
+      const { type: _type, screen: _screen, ...timerCommand } = command;
+      const next = applyTimer(this.state.timer, { ...timerCommand, screen: screenId }, Date.now());
       if (typeof next === "string") return this.reply(controller, id, false, next);
       this.state.timer = next;
-      if (this.display) send(this.display, { type: "timer", timer: next });
+      for (const ws of this.displays.values()) send(ws, { type: "timer", timer: next });
       this.changed();
       return this.reply(controller, id, true, null);
     }
 
     // Holding screen state lives on the receiver so a reconnecting display restores it.
     if (command.type === "SHOW_HOLDING_SCREEN") {
-      this.state.holding = { active: true, message: command.message?.trim() || null };
+      scr.holding = { active: true, message: command.message?.trim() || null };
+      this.rebuildScreens();
       this.changed();
     } else if (command.type === "RETURN_TO_EVENT") {
-      this.state.holding = { active: false, message: null };
+      scr.holding = { active: false, message: null };
+      this.rebuildScreens();
       this.changed();
     }
 
-    if (!this.display) {
-      const note =
-        command.type === "SHOW_HOLDING_SCREEN" ? " — the holding screen will appear when it reconnects" : "";
-      return this.reply(controller, id, false, `No display connected${note}`);
+    const display = this.displays.get(screenId);
+    if (!display) {
+      const note = command.type === "SHOW_HOLDING_SCREEN" ? " — the holding screen will appear when it reconnects" : "";
+      return this.reply(controller, id, false, `${named}No display connected${note}`);
     }
 
     let extra: Partial<Extract<ServerMessage, { type: "execute" }>> = {};
@@ -171,13 +277,13 @@ export class Hub {
 
     const timer = setTimeout(() => {
       const p = this.pending.get(id);
-      if (p) this.finish(id, p, false, "Display did not respond in time");
+      if (p) this.finish(id, p, false, `${named}Display did not respond in time`);
     }, this.commandTimeoutMs);
-    this.pending.set(id, { reply: controller, timer });
-    send(this.display, { type: "execute", id, command, ...extra });
+    this.pending.set(id, { reply: controller, timer, screen: screenId });
+    send(display, { type: "execute", id, command, ...extra });
   }
 
-  private onDisplayMessage(raw: string) {
+  private onDisplayMessage(screenId: string, raw: string) {
     const parsed = displayMessageSchema.safeParse(safeJson(raw));
     if (!parsed.success) return;
     const msg = parsed.data;
@@ -185,8 +291,10 @@ export class Hub {
       const p = this.pending.get(msg.id);
       if (p) this.finish(msg.id, p, msg.ok, msg.error ?? null);
     } else {
-      this.state.current = msg.current;
-      if (msg.needsInteraction !== undefined) this.state.display.needsInteraction = msg.needsInteraction;
+      const s = this.screen(screenId);
+      s.current = msg.current;
+      if (msg.needsInteraction !== undefined) s.needsInteraction = msg.needsInteraction;
+      this.mirrorMain();
       this.changed();
     }
   }
@@ -220,7 +328,7 @@ export class Hub {
     for (const [, p] of this.pending) clearTimeout(p.timer);
     this.pending.clear();
     for (const c of this.controllers) c.close(1001, "receiver shutting down");
-    this.display?.close(1001, "receiver shutting down");
+    for (const d of this.displays.values()) d.close(1001, "receiver shutting down");
   }
 }
 

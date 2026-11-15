@@ -5,6 +5,7 @@ import { LocalStore } from "../localStore.ts";
 import { PlatformClient } from "../platformClient.ts";
 import { RECEIVER_VERSION } from "../version.ts";
 import { Hub } from "./hub.ts";
+import { ScreenSettings } from "./screens.ts";
 import { lanAddresses } from "./net.ts";
 import { PairingStore } from "./pairing.ts";
 import { RelayClient } from "./relay.ts";
@@ -68,11 +69,12 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     display: { connected: false, screens: null, needsInteraction: false },
     current: null,
     holding: { active: false, message: null },
+    screens: [],
     timer: initialTimer(),
     events: [],
     controllers: 0,
   };
-  const hub = new Hub(state, store, pairing, opts.commandTimeoutMs);
+  const hub = new Hub(state, store, pairing, opts.commandTimeoutMs, await ScreenSettings.open(opts.dataDir));
   const host = opts.host ?? "0.0.0.0";
   let port = opts.port ?? RECEIVER_DEFAULT_PORT;
   const controlUrls = () =>
@@ -126,7 +128,8 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     scheduler,
     setScreens(screens) {
       state.display.screens = screens;
-      hub.changed();
+      // Presentation screens, in order: each gets its own display window.
+      hub.setKnownScreens(screens ? screens.filter((s) => s.presentation).map(({ id, label, width, height }) => ({ id, label, width, height })) : null);
     },
     async close() {
       await relay?.stop();

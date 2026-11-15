@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { WebSocketServer } from "ws";
 import QRCode from "qrcode";
+import { SCREEN_FITS } from "@resonance/shared";
 import { z } from "zod";
 import type { Hub } from "./hub.ts";
 import type { LocalStore } from "../localStore.ts";
@@ -42,6 +43,7 @@ const CHUNK = /^chunks\/[A-Za-z0-9_-]+\.js$/;
 const FONT = /^fonts\/[A-Za-z0-9_-]+\.woff2$/;
 const UUID = /^[0-9a-f-]{36}$/i;
 const pairSchema = z.object({ pin: z.string().regex(/^\d{6}$/), name: z.string().max(80).optional() });
+const screenPatchSchema = z.object({ label: z.string().max(60).optional(), fit: z.enum(SCREEN_FITS).optional() });
 
 export function createReceiverServer(opts: {
   hub: Hub;
@@ -157,6 +159,22 @@ export function createReceiverServer(opts: {
             return json(res, 200, { purged: true });
           } catch (err) {
             return json(res, (err as { status?: number }).status ?? 500, { error: (err as Error).message });
+          }
+        }
+        // Screens (desktop app on this computer): label and fit mode per screen; Identify.
+        const sm = /^\/api\/screens\/([^/]+)$/.exec(p);
+        if (req.method === "POST" && sm) {
+          if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { error: "Operator console only" });
+          if (sm[1] === "identify") {
+            hub.identifyScreens();
+            return json(res, 200, { ok: true });
+          }
+          const body = screenPatchSchema.safeParse(await readBody(req).catch(() => null));
+          if (!body.success) return json(res, 400, { error: "Invalid screen settings" });
+          try {
+            return json(res, 200, { screen: await hub.updateScreen(decodeURIComponent(sm[1]!), body.data) });
+          } catch (err) {
+            return json(res, 404, { error: (err as Error).message });
           }
         }
         const vm = /^\/api\/events\/([^/]+)\/verify$/.exec(p);

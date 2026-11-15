@@ -2,9 +2,10 @@
  * Resonance Presentation Receiver — desktop shell (Windows & macOS).
  *
  * Runs the receiver service in-process and manages two windows:
- *  - Presentation window: frameless fullscreen on the external display
- *    (projector / LED). Falls back to a window on the main screen when only
- *    one display is connected (F toggles fullscreen there).
+ *  - Presentation windows: one frameless fullscreen window per external
+ *    display (projector, LED wall, confidence monitor), each showing its own
+ *    content. Falls back to a window on the main screen when only one display
+ *    is connected (F toggles fullscreen there).
  *  - Operator console: the control app on the laptop screen, pre-paired,
  *    showing the tablet pairing PIN and LAN address.
  *
@@ -30,7 +31,11 @@ const FORCE_FULLSCREEN = process.argv.includes("--fullscreen");
 const PORT = Number(process.env.RESONANCE_PORT ?? 7420);
 
 let receiver: ReceiverHandle | null = null;
-let presentation: BrowserWindow | null = null;
+/** Presentation windows by display id; each loads /display?screen=<id>. */
+const presentations = new Map<string, BrowserWindow>();
+/** Windows closed by the app itself (screen unplugged): closing them must not quit. */
+const closingByApp = new WeakSet<BrowserWindow>();
+let webView: ReturnType<typeof installWebView> | null = null;
 let operator: BrowserWindow | null = null;
 
 if (!app.requestSingleInstanceLock()) {
@@ -60,10 +65,7 @@ async function main() {
   console.log(`[receiver] running on ${receiver.localUrl}; PIN ${receiver.pairing.pin}`);
 
   powerSaveBlocker.start("prevent-display-sleep");
-  const webView = installWebView(() => presentation);
-  presentation = createPresentationWindow(receiver.localUrl);
-  // A reloaded display page starts clean: remove any website view left over it.
-  presentation.webContents.on("did-start-loading", () => webView.close());
+  webView = installWebView((win) => [...presentations.values()].includes(win));
   operator = createOperatorWindow(receiver.localUrl, await operatorToken(receiver, dataDir));
   placePresentation();
   installMenu();
@@ -89,15 +91,15 @@ function installMenu() {
           label: "Reload display window",
           accelerator: "CmdOrCtrl+Shift+R",
           // The display returns to the event screen; reopen the file from the controls.
-          click: () => presentation?.webContents.reload(),
+          click: () => presentations.forEach((w) => w.webContents.reload()),
         },
         { label: "Reload operator console", accelerator: "CmdOrCtrl+R", click: () => operator?.webContents.reload() },
         {
           label: "Toggle display fullscreen",
           accelerator: "CmdOrCtrl+Shift+F",
-          click: () => presentation?.setFullScreen(!presentation.isFullScreen()),
+          click: () => presentations.forEach((w) => w.setFullScreen(!w.isFullScreen())),
         },
-        { label: "Move display to the external screen", click: () => placePresentation() },
+        { label: "Put display windows on the screens", click: () => placePresentation() },
         { type: "separator" },
         { role: "quit" },
       ],
@@ -127,7 +129,7 @@ function lockDown(win: BrowserWindow, origin: string) {
   });
 }
 
-function createPresentationWindow(origin: string): BrowserWindow {
+function createPresentationWindow(origin: string, screenId: string): BrowserWindow {
   const win = new BrowserWindow({
     show: false,
     title: "Resonance Display",
@@ -142,11 +144,15 @@ function createPresentationWindow(origin: string): BrowserWindow {
     },
   });
   lockDown(win, origin);
-  void win.loadURL(`${origin}/display`);
+  void win.loadURL(`${origin}/display?screen=${encodeURIComponent(screenId)}`);
+  // A reloaded display page starts clean: remove any website view left over it.
+  win.webContents.on("did-start-loading", () => webView?.close(win));
   win.once("ready-to-show", () => !HIDE && win.showInactive());
   win.on("closed", () => {
-    presentation = null;
-    app.quit();
+    presentations.delete(screenId);
+    webView?.forget(win);
+    // Closing a display window by hand quits the app (as before); unplugging a screen does not.
+    if (!closingByApp.has(win)) app.quit();
   });
   return win;
 }
@@ -168,38 +174,54 @@ function createOperatorWindow(origin: string, token: string): BrowserWindow {
   return win;
 }
 
-/** Puts the presentation window on the external display (or a window on the only screen). */
+/**
+ * One presentation window per external display, numbered left to right (or a
+ * window on the main screen when it is the only one). Follows hot-plugging.
+ */
 function placePresentation() {
-  if (!presentation || !receiver) return;
+  if (!receiver) return;
   const displays = screen.getAllDisplays();
   const primary = screen.getPrimaryDisplay();
-  const external = displays.find((d) => d.id !== primary.id);
-  const target: Display = external ?? primary;
+  const externals = displays.filter((d) => d.id !== primary.id).sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y);
+  const targets: Display[] = externals.length ? externals : [primary];
 
-  if (external || FORCE_FULLSCREEN) {
-    presentation.setFullScreen(false);
-    presentation.setBounds(target.bounds);
-    presentation.setFullScreen(true);
-    presentation.setAlwaysOnTop(!!external, "screen-saver");
-  } else {
-    // Single screen: keep the operator console usable; press F in the display to go fullscreen.
-    presentation.setAlwaysOnTop(false);
-    presentation.setFullScreen(false);
-    const { x, y, width, height } = primary.workArea;
-    presentation.setBounds({ x: x + Math.round(width * 0.45), y: y + 40, width: Math.round(width * 0.5), height: Math.round(width * 0.5 * 9 / 16) });
+  for (const [id, win] of presentations) {
+    if (targets.some((t) => String(t.id) === id)) continue;
+    closingByApp.add(win);
+    win.close();
+  }
+  for (const d of targets) {
+    const id = String(d.id);
+    let win = presentations.get(id);
+    if (!win) {
+      win = createPresentationWindow(receiver.localUrl, id);
+      presentations.set(id, win);
+    }
+    if (externals.length || FORCE_FULLSCREEN) {
+      win.setFullScreen(false);
+      win.setBounds(d.bounds);
+      win.setFullScreen(true);
+      win.setAlwaysOnTop(externals.length > 0, "screen-saver");
+    } else {
+      // Single screen: keep the operator console usable; press F in the display to go fullscreen.
+      win.setAlwaysOnTop(false);
+      win.setFullScreen(false);
+      const { x, y, width, height } = primary.workArea;
+      win.setBounds({ x: x + Math.round(width * 0.45), y: y + 40, width: Math.round(width * 0.5), height: Math.round(width * 0.5 * 9 / 16) });
+    }
   }
   operator?.setBounds({ ...operator.getBounds(), x: primary.workArea.x + 40, y: primary.workArea.y + 40 });
 
-  receiver.setScreens(
-    displays.map((d) => ({
-      id: String(d.id),
-      label: d.label || `${d.size.width}×${d.size.height}`,
-      width: d.size.width,
-      height: d.size.height,
-      primary: d.id === primary.id,
-      presentation: d.id === target.id,
-    })),
-  );
+  const info = (d: Display, presentation: boolean) => ({
+    id: String(d.id),
+    label: d.label || `${d.size.width}×${d.size.height}`,
+    width: d.size.width,
+    height: d.size.height,
+    primary: d.id === primary.id,
+    presentation,
+  });
+  // Presentation screens first, in order: the receiver numbers them 1, 2, 3…
+  receiver.setScreens([...targets.map((d) => info(d, true)), ...displays.filter((d) => !targets.includes(d)).map((d) => info(d, false))]);
 }
 
 app.on("window-all-closed", () => app.quit());

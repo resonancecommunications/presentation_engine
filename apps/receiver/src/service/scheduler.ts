@@ -199,6 +199,16 @@ export class Scheduler {
             pageCount: s.current.pageCount,
           },
           holding: s.holding,
+          // Every screen: what it shows, its holding screen, label and fit (multi-screen Live tab).
+          screens: s.screens.map((x) => ({
+            id: x.id,
+            number: x.number,
+            label: x.label,
+            connected: x.connected,
+            holding: x.holding,
+            fit: x.fit,
+            current: x.current && { fileId: x.current.fileId, name: x.current.name, category: x.current.category, playback: x.current.playback, page: x.current.page, pageCount: x.current.pageCount },
+          })),
           timer: s.timer,
           events: s.events,
           controllers: s.controllers,

@@ -1,3 +1,4 @@
+import { currentFit } from "../fit";
 import * as pdfjs from "pdfjs-dist";
 import type { Command, ResolvedFile } from "@resonance/shared";
 import { baseStatus, Unsupported, type RenderContext, type Renderer, type RendererStatus } from "./types";
@@ -36,7 +37,10 @@ export class PdfRenderer implements Renderer {
     const page = await this.doc.getPage(this.page);
     const stage = this.ctx.stage.getBoundingClientRect();
     const base = page.getViewport({ scale: 1 });
-    const fit = Math.min(stage.width / base.width, stage.height / base.height);
+    const mode = currentFit();
+    const sx = stage.width / base.width;
+    const sy = stage.height / base.height;
+    const fit = mode === "cover" ? Math.max(sx, sy) : Math.min(sx, sy);
     const scale = fit * (this.zoom === "fit" ? 1 : this.zoom);
     const dpr = window.devicePixelRatio || 1;
     const viewport = page.getViewport({ scale: scale * dpr });
@@ -45,6 +49,10 @@ export class PdfRenderer implements Renderer {
     this.canvas.height = Math.floor(viewport.height);
     this.canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
     this.canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+    if (mode === "stretch" && this.zoom === "fit") {
+      this.canvas.style.width = `${Math.floor(stage.width)}px`;
+      this.canvas.style.height = `${Math.floor(stage.height)}px`;
+    }
     this.renderTask = page.render({ canvas: this.canvas, viewport });
     try {
       await this.renderTask.promise;

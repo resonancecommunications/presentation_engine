@@ -247,6 +247,20 @@ try {
   await print.close();
   step("report: day notes and a captioned photo saved; printable PDF page shows them");
 
+  // ---- a second screen on the presentation computer, driven from the Live tab
+  const display2 = await browser.newPage({ viewport: { width: 1600, height: 450 } });
+  await display2.goto(`${receiver.localUrl}/display?screen=side`);
+  await until(() => receiver!.state.screens.some((s) => s.id === "side" && s.connected), "second screen connected");
+  await receiver.scheduler.heartbeat();
+  await page.getByRole("tab", { name: "Live" }).click();
+  await page.getByRole("button", { name: /2 · Screen 2/ }).click({ timeout: 15_000 });
+  await page.getByRole("button", { name: /Late addition\.pdf/ }).click();
+  await until(() => receiver!.state.screens.find((s) => s.id === "side")?.current?.name === "Late addition.pdf", "file on screen 2");
+  await display2.locator(".pdf-wrap canvas").waitFor();
+  await shot(page, "6-live-two-screens");
+  step("second screen: chosen in the Live tab, a file opened on it alone");
+  await display2.close();
+
   console.log("UI CHECK PASSED");
 } finally {
   await receiver?.close();

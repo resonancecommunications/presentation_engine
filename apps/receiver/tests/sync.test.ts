@@ -325,6 +325,7 @@ describe("removing a completed event from this computer", () => {
     display: { connected: false, screens: null, needsInteraction: false },
     current: null,
     holding: { active: false, message: null },
+    screens: [],
     timer: initialTimer(),
     events: [],
     controllers: 0,

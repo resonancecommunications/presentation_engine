@@ -27,8 +27,10 @@ export interface TimerState {
   /** Receiver-clock epoch ms at which a running timer reaches zero. */
   endsAt: number | null;
   running: boolean;
-  /** Shown on the projector screen. */
+  /** Shown on at least one screen (= screens is not empty). */
   visible: boolean;
+  /** Screens the timer is shown on (screen ids; see ScreenState). */
+  screens: string[];
   /** corner: small, over the content · full: fills the screen. */
   style: TimerStyle;
   /** Corner used by the corner style. */
@@ -44,7 +46,12 @@ export interface TimerCommand {
   label?: string;
   style?: TimerStyle;
   corner?: TimerCorner;
+  /** SHOW / HIDE: the screen (default: the main screen). */
+  screen?: string;
 }
+
+/** Screen id used when only one screen exists (plain-browser display). */
+export const MAIN_SCREEN = "main";
 
 export const initialTimer = (): TimerState => ({
   durationSeconds: 300,
@@ -52,6 +59,7 @@ export const initialTimer = (): TimerState => ({
   endsAt: null,
   running: false,
   visible: false,
+  screens: [],
   style: "corner",
   corner: "top-right",
   label: null,
@@ -67,8 +75,10 @@ export function applyTimer(t: TimerState, cmd: TimerCommand, now: number): Timer
   if (cmd.label !== undefined) next.label = cmd.label.trim().slice(0, TIMER_LABEL_MAX) || null;
   if (cmd.style !== undefined) next.style = cmd.style;
   if (cmd.corner !== undefined) next.corner = cmd.corner;
-  // Timers saved before corners existed.
+  // Timers saved before corners / screens existed.
   if (!next.corner) next.corner = "top-right";
+  if (!next.screens) next.screens = t.visible ? [MAIN_SCREEN] : [];
+  const screen = cmd.screen ?? MAIN_SCREEN;
   const remaining = timerRemainingMs(t, now);
   switch (cmd.action) {
     case "SET": {
@@ -106,14 +116,15 @@ export function applyTimer(t: TimerState, cmd: TimerCommand, now: number): Timer
       break;
     }
     case "SHOW":
-      next.visible = true;
+      if (!next.screens.includes(screen)) next.screens = [...next.screens, screen];
       break;
     case "HIDE":
-      next.visible = false;
+      next.screens = next.screens.filter((s) => s !== screen);
       break;
     case "UPDATE": // label / style / corner only
       break;
   }
+  next.visible = next.screens.length > 0;
   return next;
 }
 

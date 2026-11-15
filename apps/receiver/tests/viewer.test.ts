@@ -393,6 +393,57 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     await phone.close();
   });
 
+  it("several screens: each shows its own file, with its own fit mode; the tablet picks the screen", async () => {
+    // A wide second screen (an LED wall), as the desktop app opens one window per screen.
+    const side = await browser.newPage({ viewport: { width: 1600, height: 450 } });
+    await side.goto(`${r.localUrl}/display?screen=side`);
+    await until((s) => s.screens.some((x) => x.id === "side" && x.connected));
+    expect(r.state.screens.map((x) => [x.id, x.number, x.label])).toEqual([
+      ["main", 1, "Screen 1"],
+      ["side", 2, "Screen 2"],
+    ]);
+
+    expect(await cmd({ type: "CLOSE_FILE" })).toMatchObject({ ok: true }); // screen 1 (main) back to the event screen
+    expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(2), screen: "side" })).toMatchObject({ ok: true });
+    await until((s) => s.screens[1]!.current?.name === "Red.png");
+    expect(r.state.screens[0]!.current).toBeNull();
+    expect(await visible("#idle")).toBe(true);
+    await side.locator("#stage img").waitFor();
+
+    // fit mode for the LED wall: fill (crop), applied to the open image at once
+    const op = await r.pairing.issue("Operator console");
+    const post = (p: string, body: unknown) =>
+      fetch(`${r.localUrl}/api/screens/${p}`, { method: "POST", headers: { authorization: `Bearer ${op}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    expect((await post("side", { fit: "cover", label: "LED wall" })).status).toBe(200);
+    await side.waitForFunction(() => document.body.dataset.fit === "cover");
+    expect(await side.locator("#stage img").evaluate((i) => getComputedStyle(i).objectFit)).toBe("cover");
+    expect(await page.evaluate(() => document.body.dataset.fit)).toBe("contain");
+    expect((await post("identify", {})).status).toBe(200);
+    await side.locator("#identify:not(.hidden)", { hasText: "LED wall" }).waitFor();
+    if (SHOTS) await side.screenshot({ path: path.join(SHOTS, "screen2-identify.png") });
+
+    // the tablet: a switcher above the stage; files open on the chosen screen
+    const tablet = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+    await tablet.goto(`${r.localUrl}/control#pin=${r.pairing.pin}`);
+    await tablet.click('button[type="submit"]');
+    await tablet.getByText("Receiver connected").waitFor();
+    await tablet.getByRole("button", { name: "Program", exact: true }).click();
+    await tablet.locator(".screen-switch button").nth(1).waitFor();
+    await tablet.getByRole("button", { name: /2 · LED wall/ }).click();
+    await tablet.getByRole("button", { name: "Blue.png" }).first().click();
+    await until((s) => s.screens[1]!.current?.name === "Blue.png");
+    await tablet.getByRole("button", { name: "Show on LED wall" }).click();
+    await until((s) => s.timer.screens.includes("side"));
+    await side.locator("#timer:not(.hidden)").waitFor();
+    expect(await visible("#timer")).toBe(false); // not on screen 1
+    if (SHOTS) await tablet.screenshot({ path: path.join(SHOTS, "control-two-screens.png"), fullPage: true });
+    expect(await cmd({ type: "TIMER", action: "HIDE", screen: "side" })).toMatchObject({ ok: true });
+    await tablet.close();
+
+    await side.close();
+    await until((s) => !s.screens.find((x) => x.id === "side")?.connected);
+  });
+
   it("reconnects after the display page reloads", async () => {
     expect(await cmd({ type: "TIMER", action: "SHOW" })).toMatchObject({ ok: true });
     await page.reload();

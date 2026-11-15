@@ -1,4 +1,4 @@
-import type { Command, LocalEventSummary, ManifestFile, ReceiverState, ServerMessage, TimerAction, TimerState } from "@resonance/shared";
+import type { Command, LocalEventSummary, ManifestFile, ReceiverState, ScreenFit, ServerMessage, TimerAction, TimerState } from "@resonance/shared";
 import { PURGEABLE_EVENT_STATUSES } from "@resonance/shared/purge";
 import { formatTimer, TIMER_CORNERS, timerRemainingMs } from "@resonance/shared/timer";
 import {
@@ -20,6 +20,7 @@ import {
   FastForward,
   FileText,
   HardDrive,
+  Hash,
   Trash2,
   Film,
   Globe,
@@ -366,11 +367,61 @@ function pairView() {
 const fmtTime = (s: number | null) => (s === null ? "--:--" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
 const isPending = (type: Command["type"]) => [...pending.values()].some((p) => p.command.type === type);
 
+// ------------------------------------------------------------------ screens
+
+/** Screen chosen on this device for the stage controls (several screens: each shows its own content). */
+let screenSel: string | null = load("resonance.screen");
+
+interface ScreenView {
+  id: string | null;
+  label: string;
+  multi: boolean;
+  connected: boolean;
+  current: ReceiverState["current"];
+  holding: ReceiverState["holding"];
+}
+
+/** The selected screen, or the single-screen fields when there is only one. */
+function screenView(s: ReceiverState): ScreenView {
+  const list = s.screens ?? [];
+  const sel = list.find((x) => x.id === screenSel) ?? list.find((x) => x.connected) ?? list[0];
+  if (!sel) return { id: null, label: "Projector", multi: false, connected: s.display.connected, current: s.current, holding: s.holding };
+  return { id: sel.id, label: sel.label, multi: list.length > 1, connected: sel.connected, current: sel.current, holding: sel.holding };
+}
+
+/** Commands from the stage controls go to the selected screen (unless they name one). */
+function forScreen(command: Command): Command {
+  if (command.screen || !state) return command;
+  const v = screenView(state);
+  return v.multi && v.id ? { ...command, screen: v.id } : command;
+}
+
+const timerShownOn = (t: TimerState, id: string | null) => (t.screens && id ? t.screens.includes(id) : t.visible);
+
+function screenSwitch(s: ReceiverState) {
+  const list = s.screens ?? [];
+  if (list.length < 2) return null;
+  const v = screenView(s);
+  return h(
+    "div",
+    { class: "seg screen-switch", role: "group", "aria-label": "Screen" },
+    ...list.map((x) =>
+      h(
+        "button",
+        { "aria-pressed": String(x.id === v.id), onclick: () => ((screenSel = x.id), store("resonance.screen", x.id), render()) },
+        h("span", { class: `dot ${x.connected ? (x.holding.active ? "off" : "on") : ""}` }),
+        `${x.number} · ${x.label}`,
+      ),
+    ),
+  );
+}
+
 /** A command button: disabled while disconnected, dimmed while its command is in flight. */
 function btn(label: string, command: Command, cls = "", disabled = false, icon?: IconNode, iconAfter = false) {
+  const cmd = forScreen(command);
   return h(
     "button",
-    { class: `${cls} ${isPending(command.type) ? "btn-busy" : ""}`, disabled: disabled || !connected, onclick: () => sendCommand(command, label) },
+    { class: `${cls} ${isPending(command.type) ? "btn-busy" : ""}`, disabled: disabled || !connected, onclick: () => sendCommand(cmd, label) },
     icon && !iconAfter ? ic(icon) : null,
     label,
     icon && iconAfter ? ic(icon) : null,
@@ -419,14 +470,21 @@ function topBar(s: ReceiverState) {
   );
 }
 
-function holdBanner(s: ReceiverState) {
-  return h(
-    "div",
-    { class: "hold-banner", role: "status" },
-    ic(SquareStack),
-    h("span", { class: "grow" }, "Holding screen is on", s.holding.message ? h("span", { class: "msg" }, ` — “${s.holding.message}”`) : null),
-    btn("Return to event", { type: "RETURN_TO_EVENT" }, "", false, Undo2),
-  );
+/** A red banner for every screen showing the holding screen, each with its own Return button. */
+function holdBanners(s: ReceiverState) {
+  const list = (s.screens ?? []).length ? s.screens : [{ id: null as string | null, label: "", holding: s.holding }];
+  const multi = (s.screens ?? []).length > 1;
+  return list
+    .filter((x) => x.holding.active)
+    .map((x) =>
+      h(
+        "div",
+        { class: "hold-banner", role: "status" },
+        ic(SquareStack),
+        h("span", { class: "grow" }, multi ? `${x.label}: holding screen is on` : "Holding screen is on", x.holding.message ? h("span", { class: "msg" }, ` — “${x.holding.message}”`) : null),
+        btn("Return to event", multi && x.id ? { type: "RETURN_TO_EVENT", screen: x.id } : { type: "RETURN_TO_EVENT" }, "", false, Undo2),
+      ),
+    );
 }
 
 function viewSwitch() {
@@ -441,13 +499,15 @@ function tabBar() {
 
 /** What the projector shows, and the controls that fit it. */
 function stageCard(s: ReceiverState) {
-  const c = s.current;
-  const d = s.display;
+  const v = screenView(s);
+  const c = v.current;
+  const d = { connected: v.connected };
+  const held = v.holding;
   const t = s.timer;
   const children: (Node | null)[] = [];
 
-  const monitorCls = s.holding.active ? "holding" : !d.connected ? "off" : "";
-  const tag = s.holding.active ? "Holding" : !d.connected ? "No display" : c ? "On screen" : "Event screen";
+  const monitorCls = held.active ? "holding" : !d.connected ? "off" : "";
+  const tag = held.active ? "Holding" : !d.connected ? "No display" : c ? "On screen" : "Event screen";
   const paged = c ? c.pageCount !== null : false;
   const media = c ? c.category === "video" || c.category === "audio" : false;
   const detail = c
@@ -464,9 +524,9 @@ function stageCard(s: ReceiverState) {
       "div",
       { class: `monitor ${monitorCls}` },
       h("span", { class: "tag" }, h("span", { class: `dot ${d.connected ? "on" : "off"}` }), tag),
-      t?.visible ? h("span", { class: "monitor-timer", "data-timer": "" }, timerText(t).text) : null,
-      h("div", { class: "now-title" }, s.holding.active ? s.holding.message || "Holding screen" : c ? c.name : d.connected ? "Nothing open" : "Display not connected"),
-      h("div", { class: "sub" }, s.holding.active ? (c ? `Behind it: ${c.name}` : "") : c ? detail : d.connected ? "Showing the event screen" : "Start the presentation viewer on this computer"),
+      t && timerShownOn(t, v.id) ? h("span", { class: "monitor-timer", "data-timer": "" }, timerText(t).text) : null,
+      h("div", { class: "now-title" }, held.active ? held.message || "Holding screen" : c ? c.name : d.connected ? "Nothing open" : "Display not connected"),
+      h("div", { class: "sub" }, held.active ? (c ? `Behind it: ${c.name}` : "") : c ? detail : d.connected ? "Showing the event screen" : "Start the presentation viewer on this computer"),
       c?.error ? h("div", { class: "monitor-error" }, c.error) : null,
     ),
   );
@@ -526,19 +586,20 @@ function stageCard(s: ReceiverState) {
   } else if (d.connected) {
     children.push(h("p", { class: "muted small" }, "Choose a file in the program to show it on screen."));
   }
-  return card({}, cardHead(Monitor, "Screen"), ...children);
+  return card({}, cardHead(Monitor, v.multi ? v.label : "Screen"), ...children);
 }
 
 function holdingCard(s: ReceiverState) {
-  if (s.holding.active) return null; // shown as the banner across the top
+  const v = screenView(s);
+  if (v.holding.active) return null; // shown as the banner across the top
   const msg = h("input", { type: "text", placeholder: "Optional message (e.g. We will be right back)", maxlength: "200" }) as HTMLInputElement;
   return card(
     {},
-    cardHead(SquareStack, "Holding screen"),
+    cardHead(SquareStack, v.multi ? `Holding screen · ${v.label}` : "Holding screen"),
     h("div", { class: "row-nowrap" }, msg),
     h(
       "button",
-      { class: "btn-danger btn-block", disabled: !connected, onclick: () => sendCommand({ type: "SHOW_HOLDING_SCREEN", message: msg.value.trim() || undefined }, "Holding screen") },
+      { class: "btn-danger btn-block", disabled: !connected, onclick: () => sendCommand(forScreen({ type: "SHOW_HOLDING_SCREEN", message: msg.value.trim() || undefined }), "Holding screen") },
       ic(SquareStack),
       "Show holding screen",
     ),
@@ -575,6 +636,10 @@ function timerStatus(t: TimerState, ms: number) {
 
 function timerCard(s: ReceiverState) {
   const t = s.timer;
+  const v = screenView(s);
+  const shownHere = timerShownOn(t, v.id);
+  const shownOn = (s.screens ?? []).filter((x) => t.screens?.includes(x.id));
+  const badgeText = !t.visible ? "Hidden from the projector" : v.multi ? `On ${shownOn.map((x) => x.label).join(", ") || "the projector"}` : "On the projector";
   const { ms, text } = timerText(t);
   const minutes = h("input", { type: "text", class: "min-input", inputmode: "decimal", placeholder: "Minutes", maxlength: "5", value: timerMinutes, "aria-label": "Minutes" }) as HTMLInputElement;
   minutes.addEventListener("input", () => (timerMinutes = minutes.value));
@@ -612,7 +677,7 @@ function timerCard(s: ReceiverState) {
     cardHead(
       TimerIcon,
       "Stage timer",
-      h("span", { class: `badge ${t.visible ? "badge-live" : "no-dot"}`, "data-testid": "timer-visibility" }, t.visible ? "On the projector" : "Hidden from the projector"),
+      h("span", { class: `badge ${t.visible ? "badge-live" : "no-dot"}`, "data-testid": "timer-visibility" }, badgeText),
     ),
     h(
       "div",
@@ -639,7 +704,9 @@ function timerCard(s: ReceiverState) {
     h(
       "div",
       { class: "spread" },
-      t.visible ? btn("Hide from projector", timerCmd("HIDE"), "", false, EyeOff) : btn("Show on projector", timerCmd("SHOW"), "btn-primary", false, Eye),
+      shownHere
+        ? btn(v.multi ? `Hide from ${v.label}` : "Hide from projector", timerCmd("HIDE"), "", false, EyeOff)
+        : btn(v.multi ? `Show on ${v.label}` : "Show on projector", timerCmd("SHOW"), "btn-primary", false, Eye),
       h("div", { class: "row" }, t.style === "corner" ? cornerPick : null, h("div", { class: "seg", role: "group", "aria-label": "Timer style" }, styleBtn("corner", "Corner"), styleBtn("full", "Full screen"))),
     ),
     h("p", { class: "xsmall muted" }, "The timer keeps running while hidden. It does not appear over live websites."),
@@ -665,7 +732,10 @@ function programCard(s: ReceiverState) {
     const fileById = new Map(manifest.files.map((f) => [f.fileId, f]));
     const fileButton = (f: ManifestFile, itemId?: string) => {
       const ok = manifest!.local.files[f.fileId]?.status === "synced";
-      const active = s.current?.fileId === f.fileId;
+      const v = screenView(s);
+      const active = v.current?.fileId === f.fileId;
+      // Shown on another screen (several screens): its number on the button.
+      const elsewhere = v.multi ? (s.screens ?? []).find((x) => x.id !== v.id && x.current?.fileId === f.fileId) : undefined;
       return h(
         "button",
         {
@@ -674,18 +744,19 @@ function programCard(s: ReceiverState) {
           title: ok ? "" : "Not available locally",
           onclick: () =>
             sendCommand(
-              { type: "OPEN_FILE", eventId: manifest!.event.id, fileId: f.fileId, itemId, autoplay: itemId ? f.category === "video" || f.category === "audio" : undefined },
+              forScreen({ type: "OPEN_FILE", eventId: manifest!.event.id, fileId: f.fileId, itemId, autoplay: itemId ? f.category === "video" || f.category === "audio" : undefined }),
               `Open ${f.displayName}`,
             ),
         },
         h("span", { class: "ficon" }, ic(active ? Monitor : ok ? fileIcon(f.category, f.mimeType) : AlertTriangle)),
         h("span", { class: "label" }, f.displayName),
+        elsewhere ? h("span", { class: "screen-tag", title: `On ${elsewhere.label}` }, String(elsewhere.number)) : null,
       );
     };
     const list = h("div", { class: "program-list" });
     for (const item of manifest.items) {
       const files = item.fileIds.map((id) => fileById.get(id)).filter((f): f is ManifestFile => !!f);
-      const hasCurrent = files.some((f) => f.fileId === s.current?.fileId);
+      const hasCurrent = files.some((f) => (s.screens?.length ? s.screens.some((x) => x.current?.fileId === f.fileId) : f.fileId === s.current?.fileId));
       list.append(
         h(
           "div",
@@ -880,11 +951,63 @@ function storageCard(s: ReceiverState) {
   );
 }
 
+async function screenApi(path: string, body?: unknown) {
+  try {
+    const res = await fetch(`/api/screens/${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  } catch (err) {
+    toast((err as Error).message);
+  }
+}
+
+/** Desktop app: each presentation screen's name and fit mode (for LED walls and odd shapes); Identify. */
+function screensCard(s: ReceiverState) {
+  if (!operator || !(s.screens ?? []).length) return null;
+  const fits: [ScreenFit, string, string][] = [
+    ["contain", "Fit", "Whole content visible, bars where the shape differs"],
+    ["cover", "Fill", "Fills the screen, crops the edges"],
+    ["stretch", "Stretch", "Fills the screen, distorts the content"],
+  ];
+  return card(
+    { "data-testid": "screens-card" },
+    cardHead(MonitorPlay, "Screens", h("button", { class: "btn-sm", onclick: () => void screenApi("identify") }, ic(Hash), "Identify")),
+    h("p", { class: "small muted" }, "Each screen shows its own content: pick it above the stage controls. Fit decides how content meets a screen of a different shape, such as a wide LED wall."),
+    ...s.screens.map((x) => {
+      const name = h("input", { type: "text", value: x.label, maxlength: "60", "aria-label": `Name of screen ${x.number}` }) as HTMLInputElement;
+      const save = () => name.value.trim() !== x.label && void screenApi(encodeURIComponent(x.id), { label: name.value });
+      name.addEventListener("blur", save);
+      name.addEventListener("keydown", (e) => e.key === "Enter" && name.blur());
+      return h(
+        "div",
+        { class: "screen-row", "data-testid": "screen-row" },
+        h("span", { class: "screen-num" }, String(x.number)),
+        h(
+          "div",
+          { class: "stack-sm", style: "min-width:0" },
+          name,
+          h("span", { class: "xsmall muted" }, [x.connected ? "Connected" : "Not connected", x.width ? `${x.width}×${x.height}` : ""].filter(Boolean).join(" · ")),
+        ),
+        h(
+          "div",
+          { class: "seg", role: "group", "aria-label": `Fit on screen ${x.number}` },
+          ...fits.map(([f, label, title]) => h("button", { "aria-pressed": String(x.fit === f), title, onclick: () => void screenApi(encodeURIComponent(x.id), { fit: f }) }, label)),
+        ),
+      );
+    }),
+  );
+}
+
 function systemView(s: ReceiverState) {
   return h(
     "div",
     { class: "stack" },
     operatorCard(),
+    screensCard(s),
     syncCard(s),
     readinessCard(s),
     storageCard(s),
@@ -940,12 +1063,12 @@ function render() {
       "div",
       { class: "ctl", "data-view": view },
       topBar(state),
-      state.holding.active ? holdBanner(state) : null,
+      ...holdBanners(state),
       h(
         "main",
         { class: "ctl-main" },
         h("div", { class: "ctl-left" }, viewSwitch(), view === "system" ? systemView(state) : programCard(state)),
-        h("div", { class: "ctl-stage" }, stageCard(state), holdingCard(state), timerCard(state)),
+        h("div", { class: "ctl-stage" }, screenSwitch(state), stageCard(state), holdingCard(state), timerCard(state)),
       ),
       tabBar(),
     ),

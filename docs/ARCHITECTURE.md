@@ -440,3 +440,19 @@ same `FileStorage` under `reports/<event>/<photo>`, served inline in a CSP
 sandbox). Days are calendar days in the browser's time zone. The PDF is the
 print stylesheet of `/events/:id/report/print` ("Save as PDF"): no server-side
 PDF engine to install. Editable until the event is archived.
+
+### ADR-28 Several screens with independent content
+Each presentation screen is a display page with a `screen` id (the OS display
+id; `"main"` in plain-browser mode), one Electron window per external display.
+The hub keeps a socket and a `ScreenState` per screen (current content,
+holding screen, fit, label, number) in `state.screens`, numbered in the order
+the shell reports them (left to right). Every command may carry `screen`;
+without one it goes to the main screen (the first connected), and the old
+single-screen fields (`display`, `current`, `holding`) mirror the main screen,
+so single-screen clients and older platform builds keep working. Pending acks
+are per screen: a screen that disconnects fails only its own commands. The
+timer is shared but shown per screen (`timer.screens`). Labels and fit modes
+(contain / cover / stretch for LED walls and odd shapes) are operator settings
+in `.receiver/screens.json`; displays apply them as `body[data-fit]`
+(object-fit for images and video; scale for PDF and PowerPoint). The
+heartbeat sends a compact `screens` list for the platform's Live tab.

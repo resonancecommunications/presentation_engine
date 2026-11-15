@@ -1,4 +1,4 @@
-import type { Command, DisplayContent, ReceiverState, ResolvedFile, ServerMessage, TimerState } from "@resonance/shared";
+import type { Command, DisplayContent, ReceiverState, ResolvedFile, ScreenState, ServerMessage, TimerState } from "@resonance/shared";
 import { formatTimer, timerRemainingMs } from "@resonance/shared/timer";
 import { ImageRenderer } from "./renderers/image";
 import { MediaRenderer } from "./renderers/media";
@@ -14,6 +14,8 @@ import { WebRenderer } from "./renderers/web";
  */
 
 const $ = (id: string) => document.getElementById(id)!;
+/** Which presentation screen this window is (the desktop app opens one per screen). */
+const screenId = new URLSearchParams(location.search).get("screen") || "main";
 const stage = $("stage");
 const idle = $("idle");
 const holding = $("holding");
@@ -92,13 +94,14 @@ function drawTimer() {
 
 function setTimer(t: TimerState) {
   timer = t;
-  timerEl.classList.toggle("hidden", !t.visible);
+  const shown = t.screens ? t.screens.includes(screenId) : t.visible;
+  timerEl.classList.toggle("hidden", !shown);
   timerEl.classList.toggle("corner", t.style === "corner");
   timerEl.classList.toggle("full", t.style === "full");
   for (const c of ["top-left", "top-right", "bottom-left", "bottom-right"]) timerEl.classList.toggle(`pos-${c}`, (t.corner ?? "top-right") === c);
   $("timer-label").textContent = t.label ?? "";
   drawTimer();
-  const tick = t.visible && t.running;
+  const tick = shown && t.running;
   if (tick && timerTick === null) timerTick = window.setInterval(drawTimer, 200);
   if (!tick && timerTick !== null) {
     clearInterval(timerTick);
@@ -157,8 +160,30 @@ async function execute(msg: Extract<ServerMessage, { type: "execute" }>) {
   }
 }
 
+// ------------------------------------------------------------------ screen settings
+
+let identifyTimer: number | null = null;
+
+/** Label, number and fit mode of this screen (operator settings). */
+function applyScreen(s: ScreenState) {
+  const changed = document.body.dataset.fit !== s.fit;
+  document.body.dataset.fit = s.fit;
+  $("identify-number").textContent = String(s.number);
+  $("identify-label").textContent = s.label;
+  if (changed) window.dispatchEvent(new Event("resize")); // renderers re-fit
+}
+
+function identify() {
+  $("identify").classList.remove("hidden");
+  if (identifyTimer !== null) clearTimeout(identifyTimer);
+  identifyTimer = window.setTimeout(() => $("identify").classList.add("hidden"), 3000);
+}
+
 function applyState(state: ReceiverState) {
-  setHolding(state.holding.active, state.holding.message);
+  const me = state.screens?.find((s) => s.id === screenId);
+  const holdingState = me?.holding ?? state.holding;
+  setHolding(holdingState.active, holdingState.message);
+  if (me) applyScreen(me);
   if (state.timer) setTimer(state.timer);
 }
 
@@ -168,7 +193,7 @@ function connect() {
   ws.onopen = () => {
     backoff = 500;
     $("offline").classList.add("hidden");
-    ws!.send(JSON.stringify({ type: "hello", role: "display" }));
+    ws!.send(JSON.stringify({ type: "hello", role: "display", screen: screenId }));
   };
   ws.onmessage = async (ev) => {
     const msg = JSON.parse(ev.data as string) as ServerMessage;
@@ -177,6 +202,10 @@ function connect() {
       reportStatus();
     } else if (msg.type === "timer") {
       setTimer(msg.timer);
+    } else if (msg.type === "screen") {
+      applyScreen(msg.screen);
+    } else if (msg.type === "identify") {
+      identify();
     } else if (msg.type === "execute") {
       try {
         await execute(msg);

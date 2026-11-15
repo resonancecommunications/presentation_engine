@@ -59,6 +59,18 @@ describe("stage timer", () => {
     expect(ok(applyTimer(t, { action: "UPDATE", label: "  " }, 0)).label).toBeNull();
   });
 
+  it("is shown and hidden per screen", () => {
+    let t = ok(applyTimer(initialTimer(), { action: "SHOW", screen: "led" }, 0));
+    t = ok(applyTimer(t, { action: "SHOW", screen: "proj" }, 0));
+    expect(t).toMatchObject({ screens: ["led", "proj"], visible: true });
+    t = ok(applyTimer(t, { action: "HIDE", screen: "led" }, 0));
+    expect(t).toMatchObject({ screens: ["proj"], visible: true });
+    t = ok(applyTimer(t, { action: "HIDE", screen: "proj" }, 0));
+    expect(t).toMatchObject({ screens: [], visible: false });
+    // no screen named: the main screen
+    expect(ok(applyTimer(initialTimer(), { action: "SHOW" }, 0)).screens).toEqual(["main"]);
+  });
+
   it("moves the corner timer to any corner", () => {
     expect(initialTimer().corner).toBe("top-right");
     const t = ok(applyTimer(initialTimer(), { action: "UPDATE", corner: "bottom-left" }, 0));

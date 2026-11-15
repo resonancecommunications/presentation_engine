@@ -95,6 +95,7 @@ export function LivePanel({
   const [autoShow, setAutoShow] = useState(() => loadPref(AUTO_SHOW_KEY) !== "0");
   const [busy, setBusy] = useState<string | null>(null);
   const [holdMsg, setHoldMsg] = useState("");
+  const [screenId, setScreenId] = useState<string | null>(null);
 
   // Fresher device status than the workspace poll: "now showing" should feel live.
   const refreshDevices = useCallback(async () => {
@@ -118,8 +119,14 @@ export function LivePanel({
   const next = items.find((i) => i.id === timeline.nextItemId) ?? null;
   const tCurrent = timeline.items.find((t) => t.id === current?.id);
   const tNext = timeline.items.find((t) => t.id === next?.id);
-  const showing = device?.lastStatus?.current ?? null;
-  const holding = device?.lastStatus?.holding?.active ?? false;
+  // Several screens: the chosen one (each shows its own content); otherwise the single-screen fields.
+  const screens = device?.lastStatus?.screens ?? [];
+  const multi = screens.length > 1;
+  const scr = multi ? (screens.find((x) => x.id === screenId) ?? screens.find((x) => x.connected) ?? screens[0]!) : null;
+  const showing = scr ? scr.current : (device?.lastStatus?.current ?? null);
+  const holdingState = scr ? scr.holding : device?.lastStatus?.holding;
+  const holding = holdingState?.active ?? false;
+  const screenConnected = scr ? scr.connected : !!device?.lastStatus?.display?.connected;
 
   async function run(key: string, fn: () => Promise<unknown>) {
     setBusy(key);
@@ -133,7 +140,9 @@ export function LivePanel({
     }
   }
 
-  const send = (key: string, command: Command) => run(key, () => presentCommand(event.id, device!.id, command));
+  /** Commands go to the chosen screen when the computer has several. */
+  const toScreen = (command: Command): Command => (scr && !command.screen ? { ...command, screen: scr.id } : command);
+  const send = (key: string, command: Command) => run(key, () => presentCommand(event.id, device!.id, toScreen(command)));
 
   const show = (item: ItemRow | null, f: FileRow) =>
     send(`show:${f.id}`, {
@@ -150,13 +159,11 @@ export function LivePanel({
       await syncEngine.submit({ kind: "item.status", eventId: event.id, itemId: item.id, status: "in_progress" });
       const first = item.fileIds.map((id) => fileById.get(id)).find(Boolean);
       if (autoShow && canPresent && first) {
-        await presentCommand(event.id, device!.id, {
-          type: "OPEN_FILE",
-          eventId: event.id,
-          fileId: first.id,
-          itemId: item.id,
-          autoplay: first.category === "video" || first.category === "audio",
-        });
+        await presentCommand(
+          event.id,
+          device!.id,
+          toScreen({ type: "OPEN_FILE", eventId: event.id, fileId: first.id, itemId: item.id, autoplay: first.category === "video" || first.category === "audio" }),
+        );
       }
     });
   }
@@ -200,10 +207,10 @@ export function LivePanel({
 
   const timer = device?.lastStatus?.timer;
   const screenText = holding
-    ? `Holding screen${device?.lastStatus?.holding?.message ? ` — “${device.lastStatus.holding.message}”` : ""}`
+    ? `Holding screen${holdingState?.message ? ` — “${holdingState.message}”` : ""}`
     : showing
       ? `${showing.name}${showing.pageCount ? ` · ${showing.page}/${showing.pageCount}` : ""}${showing.category === "video" || showing.category === "audio" ? ` · ${showing.playback}` : ""}`
-      : device?.lastStatus?.display?.connected
+      : screenConnected
         ? "Event screen (nothing open)"
         : "Display not running";
 
@@ -327,6 +334,16 @@ export function LivePanel({
                 <span className="muted small truncate">{device.name}</span>
               ) : null}
             </div>
+            {multi && (
+              <div className="seg screen-switch" role="group" aria-label="Screen">
+                {screens.map((x) => (
+                  <button key={x.id} aria-pressed={x.id === scr?.id} onClick={() => setScreenId(x.id)}>
+                    <span className={`dot ${x.connected ? (x.holding.active ? "off" : "on") : ""}`} />
+                    {x.number} · {x.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {!device ? (
               <div className="empty" style={{ padding: "20px 10px" }}>
                 <Monitor />
@@ -337,12 +354,12 @@ export function LivePanel({
               </div>
             ) : (
               <>
-                <div className={`monitor ${!device.online ? "off" : holding ? "holding" : !device.lastStatus?.display?.connected ? "off" : ""}`}>
+                <div className={`monitor ${!device.online ? "off" : holding ? "holding" : !screenConnected ? "off" : ""}`}>
                   <span className="tag">
                     <span className={`dot ${device.relayConnected ? "on" : device.online ? "warn" : "off"}`} />
                     {holding ? "Holding" : device.relayConnected ? "Live" : device.online ? "No remote" : "Offline"}
                   </span>
-                  {timer?.visible && <span className="monitor-timer">{formatTimer(timerRemainingMs(timer, Date.now()))}</span>}
+                  {timer && (timer.screens && scr ? timer.screens.includes(scr.id) : timer.visible) && <span className="monitor-timer">{formatTimer(timerRemainingMs(timer, Date.now()))}</span>}
                   <div className="item-title">{screenText}</div>
                   {!device.online ? (
                     <div className="sub">Last known · the computer is offline</div>
@@ -403,7 +420,9 @@ export function LivePanel({
             )}
           </div>
 
-          {canPresent && timer && <StageTimer timer={timer} disabled={busy !== null} send={(key, command) => send(key, command)} />}
+          {canPresent && timer && (
+            <StageTimer timer={timer} screen={scr ? { id: scr.id, label: scr.label } : null} screens={screens} disabled={busy !== null} send={(key, command) => send(key, command)} />
+          )}
 
           {!offline && <ReadinessPanel eventId={event.id} compact onError={onError} />}
 
@@ -450,7 +469,20 @@ export function LivePanel({
  * receiver's heartbeat a few seconds after a change, so each command is also
  * applied locally until the next report catches up.
  */
-function StageTimer({ timer, disabled, send }: { timer: TimerState; disabled: boolean; send: (key: string, command: Command) => Promise<unknown> }) {
+function StageTimer({
+  timer,
+  screen,
+  screens,
+  disabled,
+  send,
+}: {
+  timer: TimerState;
+  /** The chosen screen when the computer has several (Show / Hide apply to it). */
+  screen: { id: string; label: string } | null;
+  screens: { id: string; label: string }[];
+  disabled: boolean;
+  send: (key: string, command: Command) => Promise<unknown>;
+}) {
   const [, setTick] = useState(0);
   const [override, setOverride] = useState<{ timer: TimerState; until: number } | null>(null);
   const [minutes, setMinutes] = useState("");
@@ -464,9 +496,11 @@ function StageTimer({ timer, disabled, send }: { timer: TimerState; disabled: bo
   const t = override && override.until > Date.now() ? override.timer : timer;
   const ms = timerRemainingMs(t, Date.now());
   const customMinutes = Number(minutes.replace(",", "."));
+  const shownHere = screen && t.screens ? t.screens.includes(screen.id) : t.visible;
+  const shownOn = screens.filter((x) => t.screens?.includes(x.id)).map((x) => x.label);
   const run = (action: Extract<Command, { type: "TIMER" }>["action"], extra: { seconds?: number; style?: TimerState["style"]; corner?: TimerCorner } = {}) => {
     void send(`timer:${action}`, { type: "TIMER", action, ...extra }).then(() => {
-      const next = applyTimer(t, { action, ...extra }, Date.now());
+      const next = applyTimer(t, { action, ...extra, ...(screen ? { screen: screen.id } : {}) }, Date.now());
       if (typeof next !== "string") setOverride({ timer: next, until: Date.now() + 8000 });
     });
   };
@@ -476,7 +510,7 @@ function StageTimer({ timer, disabled, send }: { timer: TimerState; disabled: bo
         <h3>
           <TimerIcon className="card-title-icon" /> Stage timer
         </h3>
-        <span className={`badge ${t.visible ? "badge-live" : "no-dot"}`}>{t.visible ? "On the projector" : "Hidden"}</span>
+        <span className={`badge ${t.visible ? "badge-live" : "no-dot"}`}>{!t.visible ? "Hidden" : screen && shownOn.length ? `On ${shownOn.join(", ")}` : "On the projector"}</span>
       </div>
       <div className="spread" style={{ alignItems: "flex-end" }}>
         <div>
@@ -524,13 +558,13 @@ function StageTimer({ timer, disabled, send }: { timer: TimerState; disabled: bo
         </button>
       </div>
       <div className="spread">
-        {t.visible ? (
+        {shownHere ? (
           <button disabled={disabled} onClick={() => run("HIDE")}>
-            <EyeOff /> Hide from projector
+            <EyeOff /> {screen ? `Hide from ${screen.label}` : "Hide from projector"}
           </button>
         ) : (
           <button className="btn-dark" disabled={disabled} onClick={() => run("SHOW")}>
-            <Eye /> Show on projector
+            <Eye /> {screen ? `Show on ${screen.label}` : "Show on projector"}
           </button>
         )}
         <div className="row">
