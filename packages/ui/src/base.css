@@ -139,6 +139,13 @@ button:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed
 .seg > button[aria-pressed="true"], .seg > button.is-active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 .theme-dark .seg > button[aria-pressed="true"], .theme-dark .seg > button.is-active { background: var(--surface-3); }
 
+/* corner picker (2×2): where the stage timer sits */
+.corner-pick { display: inline-grid; grid-template-columns: repeat(2, 1fr); gap: 3px; padding: 3px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r); }
+.corner-pick > button { width: 34px; min-height: 26px; padding: 0; border: 0; background: transparent; color: var(--muted); border-radius: calc(var(--r) - 4px); }
+.corner-pick > button:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
+.corner-pick > button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.corner-pick svg.lucide { width: 15px; height: 15px; }
+
 /* ------------------------------------------------------------ badges & dots */
 .badge {
   display: inline-flex; align-items: center; gap: 6px;

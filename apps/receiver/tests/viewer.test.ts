@@ -216,6 +216,18 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     await page.waitForFunction((t) => document.querySelector("#timer-time")!.textContent !== t, first, { timeout: 3000 });
     await shot("timer-corner");
 
+    // any corner; the box stays inside the screen
+    expect(await page.locator("#timer.pos-top-right").count()).toBe(1);
+    expect(await cmd({ type: "TIMER", action: "UPDATE", corner: "bottom-left" })).toMatchObject({ ok: true });
+    await page.locator("#timer.corner.pos-bottom-left").waitFor();
+    const box = (await page.locator("#timer").boundingBox())!;
+    const vp = page.viewportSize()!;
+    expect(box.x).toBeLessThan(vp.width / 2);
+    expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+    expect(box.y).toBeGreaterThan(vp.height / 2);
+    await shot("timer-corner-bottom-left");
+    expect(await cmd({ type: "TIMER", action: "UPDATE", corner: "top-right" })).toMatchObject({ ok: true });
+
     expect(await cmd({ type: "TIMER", action: "UPDATE", style: "full" })).toMatchObject({ ok: true });
     await page.locator("#timer.full:not(.hidden)").waitFor();
     await shot("timer-full");

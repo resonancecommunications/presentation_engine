@@ -1,10 +1,14 @@
 import type { Command, LocalEventSummary, ManifestFile, ReceiverState, ServerMessage, TimerAction, TimerState } from "@resonance/shared";
 import { PURGEABLE_EVENT_STATUSES } from "@resonance/shared/purge";
-import { formatTimer, timerRemainingMs } from "@resonance/shared/timer";
+import { formatTimer, TIMER_CORNERS, timerRemainingMs } from "@resonance/shared/timer";
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowDownLeft,
+  ArrowDownRight,
   ArrowRight,
+  ArrowUpLeft,
+  ArrowUpRight,
   CalendarX,
   CheckCircle2,
   ChevronLeft,
@@ -580,6 +584,18 @@ function timerCard(s: ReceiverState) {
     sendCommand(timerCmd("UPDATE", { label: label.value }), "Timer title");
   };
   label.addEventListener("keydown", (e) => e.key === "Enter" && applyLabel());
+  const cornerIcons = { "top-left": ArrowUpLeft, "top-right": ArrowUpRight, "bottom-left": ArrowDownLeft, "bottom-right": ArrowDownRight } as const;
+  const cornerPick = h(
+    "div",
+    { class: "corner-pick", role: "group", "aria-label": "Timer corner" },
+    ...TIMER_CORNERS.map((c) =>
+      h(
+        "button",
+        { "aria-pressed": String((t.corner ?? "top-right") === c), "aria-label": c.replace("-", " "), title: c.replace("-", " "), disabled: !connected, onclick: () => sendCommand(timerCmd("UPDATE", { corner: c }), "Timer corner") },
+        ic(cornerIcons[c]),
+      ),
+    ),
+  );
   const styleBtn = (style: TimerState["style"], txt: string) =>
     h("button", { disabled: !connected, "aria-pressed": String(t.style === style), onclick: () => sendCommand(timerCmd("UPDATE", { style }), "Timer style") }, txt);
 
@@ -616,7 +632,7 @@ function timerCard(s: ReceiverState) {
       "div",
       { class: "spread" },
       t.visible ? btn("Hide from projector", timerCmd("HIDE"), "", false, EyeOff) : btn("Show on projector", timerCmd("SHOW"), "btn-primary", false, Eye),
-      h("div", { class: "seg", role: "group", "aria-label": "Timer style" }, styleBtn("corner", "Corner"), styleBtn("full", "Full screen")),
+      h("div", { class: "row" }, t.style === "corner" ? cornerPick : null, h("div", { class: "seg", role: "group", "aria-label": "Timer style" }, styleBtn("corner", "Corner"), styleBtn("full", "Full screen"))),
     ),
     h("p", { class: "xsmall muted" }, "The timer keeps running while hidden. It does not appear over live websites."),
   );

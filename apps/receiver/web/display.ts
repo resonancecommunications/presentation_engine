@@ -95,6 +95,7 @@ function setTimer(t: TimerState) {
   timerEl.classList.toggle("hidden", !t.visible);
   timerEl.classList.toggle("corner", t.style === "corner");
   timerEl.classList.toggle("full", t.style === "full");
+  for (const c of ["top-left", "top-right", "bottom-left", "bottom-right"]) timerEl.classList.toggle(`pos-${c}`, (t.corner ?? "top-right") === c);
   $("timer-label").textContent = t.label ?? "";
   drawTimer();
   const tick = t.visible && t.running;

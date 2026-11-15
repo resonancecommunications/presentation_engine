@@ -195,6 +195,9 @@ try {
   await until(() => receiver!.state.timer.running, "timer running");
   await page.getByRole("button", { name: "Show on projector" }).click();
   await until(() => receiver!.state.timer.visible, "timer shown");
+  await page.getByRole("button", { name: "bottom left" }).click();
+  await until(() => receiver!.state.timer.corner === "bottom-left", "timer corner");
+  await display.locator("#timer.pos-bottom-left").waitFor();
   await display.locator("#timer:not(.hidden)").waitFor();
   await page.getByRole("button", { name: "Hide from projector" }).waitFor({ timeout: 5_000 }); // applied at once, before the next heartbeat
   if (SHOTS) await display.screenshot({ path: path.join(SHOTS, "3-display-timer.png") });

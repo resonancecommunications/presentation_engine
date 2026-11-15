@@ -153,8 +153,11 @@ the live control page (tablet and operator console) and in the platform's
 - **Show on projector / Hide from projector:** the timer is hidden until you
   show it. It keeps running while hidden, so you can start it early and show
   it when the speaker begins.
-- **Shown as:** **Corner** (small, top right, over the slides) or
-  **Full screen** (covers everything, for a "starts in" countdown).
+- **Shown as:** **Corner** (small, over the slides) or **Full screen**
+  (covers everything, for a "starts in" countdown). For Corner, the 2×2
+  picker places it in any corner (top right by default), for example away
+  from a slide's logo. Sizes follow the screen's shorter side, so it stays
+  in proportion on wide LED walls and portrait screens.
 - In the last minute the digits turn amber. After zero the timer keeps
   counting as overtime (`-0:12`) in red.
 

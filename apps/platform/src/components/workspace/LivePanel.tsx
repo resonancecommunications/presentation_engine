@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ArrowDownLeft,
+  ArrowDownRight,
+  ArrowUpLeft,
+  ArrowUpRight,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -25,7 +29,7 @@ import {
   ExternalLink,
   Circle,
 } from "lucide-react";
-import { applyTimer, FILE_CATEGORY_LABELS, formatTimer, timerRemainingMs, type Command, type FileCategory, type TimelineSummary, type TimerState } from "@resonance/shared";
+import { applyTimer, FILE_CATEGORY_LABELS, formatTimer, TIMER_CORNERS, timerRemainingMs, type Command, type FileCategory, type TimerCorner, type TimelineSummary, type TimerState } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDelta, fmtTime } from "@/lib/format";
 import { presentCommand } from "@/lib/presenter";
@@ -460,7 +464,7 @@ function StageTimer({ timer, disabled, send }: { timer: TimerState; disabled: bo
   const t = override && override.until > Date.now() ? override.timer : timer;
   const ms = timerRemainingMs(t, Date.now());
   const customMinutes = Number(minutes.replace(",", "."));
-  const run = (action: Extract<Command, { type: "TIMER" }>["action"], extra: { seconds?: number; style?: TimerState["style"] } = {}) => {
+  const run = (action: Extract<Command, { type: "TIMER" }>["action"], extra: { seconds?: number; style?: TimerState["style"]; corner?: TimerCorner } = {}) => {
     void send(`timer:${action}`, { type: "TIMER", action, ...extra }).then(() => {
       const next = applyTimer(t, { action, ...extra }, Date.now());
       if (typeof next !== "string") setOverride({ timer: next, until: Date.now() + 8000 });
@@ -529,12 +533,26 @@ function StageTimer({ timer, disabled, send }: { timer: TimerState; disabled: bo
             <Eye /> Show on projector
           </button>
         )}
+        <div className="row">
+        {t.style === "corner" && (
+          <div className="corner-pick" role="group" aria-label="Timer corner">
+            {TIMER_CORNERS.map((c) => {
+              const Icon = { "top-left": ArrowUpLeft, "top-right": ArrowUpRight, "bottom-left": ArrowDownLeft, "bottom-right": ArrowDownRight }[c];
+              return (
+                <button key={c} aria-pressed={(t.corner ?? "top-right") === c} aria-label={c.replace("-", " ")} title={c.replace("-", " ")} disabled={disabled} onClick={() => run("UPDATE", { corner: c })}>
+                  <Icon />
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="seg" role="group" aria-label="Timer style">
           {(["corner", "full"] as const).map((style) => (
             <button key={style} aria-pressed={t.style === style} disabled={disabled} onClick={() => run("UPDATE", { style })}>
               {style === "corner" ? "Corner" : "Full screen"}
             </button>
           ))}
+        </div>
         </div>
       </div>
     </div>

@@ -13,6 +13,9 @@ export const TIMER_ACTIONS = ["SET", "START", "PAUSE", "RESET", "ADJUST", "SHOW"
 export type TimerAction = (typeof TIMER_ACTIONS)[number];
 export const TIMER_STYLES = ["corner", "full"] as const;
 export type TimerStyle = (typeof TIMER_STYLES)[number];
+/** Where the corner-style timer sits on the screen. */
+export const TIMER_CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
+export type TimerCorner = (typeof TIMER_CORNERS)[number];
 
 export const TIMER_MAX_SECONDS = 24 * 3600;
 export const TIMER_LABEL_MAX = 80;
@@ -28,6 +31,8 @@ export interface TimerState {
   visible: boolean;
   /** corner: small, over the content · full: fills the screen. */
   style: TimerStyle;
+  /** Corner used by the corner style. */
+  corner: TimerCorner;
   /** Optional text above the digits (speaker, session…). */
   label: string | null;
 }
@@ -38,6 +43,7 @@ export interface TimerCommand {
   seconds?: number;
   label?: string;
   style?: TimerStyle;
+  corner?: TimerCorner;
 }
 
 export const initialTimer = (): TimerState => ({
@@ -47,6 +53,7 @@ export const initialTimer = (): TimerState => ({
   running: false,
   visible: false,
   style: "corner",
+  corner: "top-right",
   label: null,
 });
 
@@ -59,6 +66,9 @@ export function applyTimer(t: TimerState, cmd: TimerCommand, now: number): Timer
   const next: TimerState = { ...t };
   if (cmd.label !== undefined) next.label = cmd.label.trim().slice(0, TIMER_LABEL_MAX) || null;
   if (cmd.style !== undefined) next.style = cmd.style;
+  if (cmd.corner !== undefined) next.corner = cmd.corner;
+  // Timers saved before corners existed.
+  if (!next.corner) next.corner = "top-right";
   const remaining = timerRemainingMs(t, now);
   switch (cmd.action) {
     case "SET": {
@@ -101,7 +111,7 @@ export function applyTimer(t: TimerState, cmd: TimerCommand, now: number): Timer
     case "HIDE":
       next.visible = false;
       break;
-    case "UPDATE": // label / style only
+    case "UPDATE": // label / style / corner only
       break;
   }
   return next;

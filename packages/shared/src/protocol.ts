@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FILE_CATEGORIES } from "./files.ts";
-import { TIMER_ACTIONS, TIMER_LABEL_MAX, TIMER_MAX_SECONDS, TIMER_STYLES, type TimerState } from "./timer.ts";
+import { TIMER_ACTIONS, TIMER_CORNERS, TIMER_LABEL_MAX, TIMER_MAX_SECONDS, TIMER_STYLES, type TimerState } from "./timer.ts";
 
 /**
  * Presentation control protocol (WebSocket over the venue LAN).
@@ -68,6 +68,7 @@ export const commandSchema = z.discriminatedUnion("type", [
     seconds: z.number().int().min(-TIMER_MAX_SECONDS).max(TIMER_MAX_SECONDS).optional(),
     label: z.string().max(TIMER_LABEL_MAX).optional(),
     style: z.enum(TIMER_STYLES).optional(),
+    corner: z.enum(TIMER_CORNERS).optional(),
   }),
 ]);
 export type Command = z.infer<typeof commandSchema>;

@@ -59,6 +59,15 @@ describe("stage timer", () => {
     expect(ok(applyTimer(t, { action: "UPDATE", label: "  " }, 0)).label).toBeNull();
   });
 
+  it("moves the corner timer to any corner", () => {
+    expect(initialTimer().corner).toBe("top-right");
+    const t = ok(applyTimer(initialTimer(), { action: "UPDATE", corner: "bottom-left" }, 0));
+    expect(t).toMatchObject({ corner: "bottom-left", style: "corner", running: false });
+    expect(ok(applyTimer(t, { action: "SHOW" }, 0)).corner).toBe("bottom-left");
+    expect(commandSchema.safeParse({ type: "TIMER", action: "UPDATE", corner: "bottom-right" }).success).toBe(true);
+    expect(commandSchema.safeParse({ type: "TIMER", action: "UPDATE", corner: "middle" }).success).toBe(false);
+  });
+
   it("rejects invalid lengths", () => {
     expect(applyTimer(initialTimer(), { action: "SET", seconds: 0 }, 0)).toMatch(/between/);
     expect(applyTimer(initialTimer(), { action: "SET" }, 0)).toMatch(/between/);
