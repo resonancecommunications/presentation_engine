@@ -356,9 +356,17 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     await until((s) => !s.timer.visible);
     expect(await visible("#timer")).toBe(false);
 
-    // the token survives a reload (stored on the tablet)
+    // light mode: chosen per device and kept across reloads (dark by default)
+    expect(await tablet.evaluate(() => document.body.classList.contains("theme-dark"))).toBe(true);
+    await tablet.getByRole("button", { name: "System", exact: true }).click();
+    await tablet.getByRole("button", { name: "Light", exact: true }).click();
+    expect(await tablet.evaluate(() => document.body.classList.contains("theme-dark"))).toBe(false);
+    if (SHOTS) await tablet.screenshot({ path: path.join(SHOTS, "control-light.png"), fullPage: true });
+
+    // the token and the theme survive a reload (stored on the tablet)
     await tablet.reload();
     await tablet.getByText("Receiver connected").waitFor();
+    expect(await tablet.evaluate(() => document.body.classList.contains("theme-dark"))).toBe(false);
     await tablet.close();
   });
 

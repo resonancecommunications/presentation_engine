@@ -157,7 +157,7 @@ function createOperatorWindow(origin: string, token: string): BrowserWindow {
     width: 1000,
     height: 820,
     title: "Resonance Receiver — Operator",
-    backgroundColor: "#0f1115",
+    backgroundColor: "#060908",
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   lockDown(win, origin);

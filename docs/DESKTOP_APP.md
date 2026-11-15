@@ -136,6 +136,11 @@ window (the display window hides its menu).
 The platform's **Live** tab can also control the screen while there is
 internet. Without internet, use the live control page.
 
+**Appearance:** live control is dark by default. Each tablet (and the
+operator console) can switch to **Light** or **Auto** (follows the device)
+under **System → This device**. The screen preview stays dark, like the
+projector.
+
 ## Stage timer
 
 A countdown timer for speakers and sessions, in the **Stage timer** card of

@@ -286,6 +286,29 @@ const fileIcon = (category: string, mime?: string) =>
             ? ImageIcon
             : FileText;
 
+// ------------------------------------------------------------------ theme
+
+/** Per-device theme: dark by default (venues are dark), light, or follow the device. */
+type Theme = "dark" | "light" | "auto";
+const THEME_KEY = "resonance.theme";
+let theme: Theme = (["dark", "light", "auto"] as const).find((t) => t === load(THEME_KEY)) ?? "dark";
+const prefersDark = matchMedia("(prefers-color-scheme: dark)");
+
+function applyTheme() {
+  const dark = theme === "dark" || (theme === "auto" && prefersDark.matches);
+  document.body.classList.toggle("theme-dark", dark);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#060908" : "#f5f7f6");
+}
+prefersDark.addEventListener("change", applyTheme);
+applyTheme();
+
+function setTheme(t: Theme) {
+  theme = t;
+  store(THEME_KEY, t);
+  applyTheme();
+  render();
+}
+
 // ------------------------------------------------------------------ views
 
 type View = "stage" | "program" | "system";
@@ -817,6 +840,18 @@ function systemView(s: ReceiverState) {
     card(
       {},
       cardHead(Unlink, "This device"),
+      h(
+        "div",
+        { class: "spread" },
+        h("span", { class: "small strong" }, "Appearance"),
+        h(
+          "div",
+          { class: "seg", role: "group", "aria-label": "Appearance" },
+          ...(["dark", "light", "auto"] as const).map((t) =>
+            h("button", { "aria-pressed": String(theme === t), onclick: () => setTheme(t) }, t === "dark" ? "Dark" : t === "light" ? "Light" : "Auto"),
+          ),
+        ),
+      ),
       h("p", { class: "small muted" }, "Unpairing removes this device's access. Pair again with the PIN shown on the presentation computer."),
       h("div", {}, h("button", { class: "btn-danger", onclick: () => confirm("Unpair this device?") && unpair() }, ic(Unlink), "Unpair this device")),
     ),
