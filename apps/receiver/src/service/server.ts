@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { WebSocketServer } from "ws";
+import QRCode from "qrcode";
 import { z } from "zod";
 import type { Hub } from "./hub.ts";
 import type { LocalStore } from "../localStore.ts";
@@ -77,6 +78,19 @@ export function createReceiverServer(opts: {
       .end(html);
   }
 
+  /** PIN, addresses and a QR code per address that pairs a tablet in one tap (works offline). */
+  async function operatorInfo() {
+    const pin = pairing.pin;
+    const controlUrls = opts.controlUrls();
+    const qr = await Promise.all(
+      controlUrls.map(async (url) => ({
+        url,
+        svg: await QRCode.toString(`${url}#pin=${pin}`, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#03140f", light: "#ffffff" } }),
+      })),
+    );
+    return { pin, controlUrls, qr };
+  }
+
   async function readBody(req: IncomingMessage, limit = 4096): Promise<unknown> {
     let size = 0;
     const chunks: Buffer[] = [];
@@ -128,9 +142,11 @@ export function createReceiverServer(opts: {
           return json(res, 202, { started: true });
         }
         // Operator console on this computer: PIN + addresses for pairing tablets.
-        if (req.method === "GET" && p === "/api/operator") {
+        if ((req.method === "GET" && p === "/api/operator") || (req.method === "POST" && p === "/api/operator/pin")) {
           if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { error: "Operator console only" });
-          return json(res, 200, { pin: pairing.pin, controlUrls: opts.controlUrls() });
+          // New PIN: an old photo of the QR code or PIN stops working; paired tablets stay paired.
+          if (req.method === "POST") await pairing.regeneratePin();
+          return json(res, 200, await operatorInfo());
         }
         // Deleting an event's files: from the desktop app on this computer only, never from a tablet.
         const pm = /^\/api\/events\/([^/]+)\/purge$/.exec(p);

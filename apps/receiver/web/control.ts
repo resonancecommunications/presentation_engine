@@ -71,11 +71,12 @@ const EVENT_KEY = "resonance.selectedEvent";
 const app = document.getElementById("app")!;
 
 // Operator console passes its token in the URL fragment (never sent over the network).
-const hashToken = new URLSearchParams(location.hash.slice(1)).get("token");
-if (hashToken) {
-  store(TOKEN_KEY, hashToken);
-  history.replaceState(null, "", location.pathname);
-}
+const hashParams = new URLSearchParams(location.hash.slice(1));
+const hashToken = hashParams.get("token");
+/** PIN from the operator console's QR code (`/control#pin=123456`): pairing in one tap. */
+const qrPin = /^\d{6}$/.test(hashParams.get("pin") ?? "") ? hashParams.get("pin") : null;
+if (hashToken) store(TOKEN_KEY, hashToken);
+if (hashToken || qrPin) history.replaceState(null, "", location.pathname);
 const operator = !!hashToken || load("resonance.operator") === "1";
 if (hashToken) store("resonance.operator", "1");
 
@@ -86,7 +87,8 @@ let state: ReceiverState | null = null;
 let manifest: LocalManifest | null = null;
 let selectedEvent = load(EVENT_KEY);
 let backoff = 500;
-let operatorInfo: { pin: string; controlUrls: string[] } | null = null;
+let operatorInfo: { pin: string; controlUrls: string[]; qr: { url: string; svg: string }[] } | null = null;
+let qrIndex = 0;
 interface VerifyFile { fileId: string; displayName: string; required: boolean; status: string; error: string | null }
 let readiness: { eventId: string; ready: boolean; files: VerifyFile[]; at: number } | null = null;
 let verifying = false;
@@ -324,8 +326,9 @@ function setView(v: View) {
 }
 
 function pairView() {
-  const pin = h("input", { class: "pin-input", inputmode: "numeric", maxlength: "6", placeholder: "••••••", autocomplete: "off", "aria-label": "PIN" }) as HTMLInputElement;
+  const pin = h("input", { class: "pin-input", inputmode: "numeric", maxlength: "6", placeholder: "••••••", autocomplete: "off", "aria-label": "PIN", value: qrPin ?? "" }) as HTMLInputElement;
   const name = h("input", { type: "text", placeholder: "e.g. Coordinator iPad", maxlength: "80" }) as HTMLInputElement;
+  if (qrPin) setTimeout(() => name.focus(), 0);
   const submit = async (e: Event) => {
     e.preventDefault();
     const res = await fetch("/api/pair", {
@@ -347,7 +350,12 @@ function pairView() {
       "form",
       { class: "card stack-lg", onsubmit: submit, style: "padding:28px" },
       wordmark("Live control"),
-      h("div", { class: "stack-sm" }, h("h1", {}, "Pair this device"), h("p", { class: "muted" }, "Enter the PIN shown on the presentation computer.")),
+      h(
+        "div",
+        { class: "stack-sm" },
+        h("h1", {}, "Pair this device"),
+        h("p", { class: "muted" }, qrPin ? "PIN filled in from the QR code. Name this device, then tap Pair." : "Enter the PIN shown on the presentation computer, or scan its QR code."),
+      ),
       h("label", {}, "PIN", pin),
       h("label", {}, "Device name", name),
       h("button", { class: "btn-primary btn-lg btn-block", type: "submit" }, "Pair", ic(ArrowRight)),
@@ -403,7 +411,7 @@ function topBar(s: ReceiverState) {
     h(
       "div",
       { class: "status-chips" },
-      operator && operatorInfo ? h("span", { class: "status-chip pin-chip" }, "PIN ", h("b", {}, operatorInfo.pin)) : null,
+      operator && operatorInfo ? h("button", { class: "status-chip pin-chip", title: "Pair a tablet (QR code)", onclick: () => setView("system") }, "PIN ", h("b", {}, operatorInfo.pin)) : null,
       chip(connected ? "on" : "off", connected ? "Receiver connected" : "Receiver offline — reconnecting…"),
       chip(d.connected ? (d.needsInteraction ? "warn" : "on") : "off", d.connected ? (d.needsInteraction ? "Display needs a click to enable sound" : "Display ready") : "Display not connected"),
       chip(s.receiver.platformOnline ? "on" : "warn", s.receiver.platformOnline ? "Platform online" : "Offline mode (local files)"),
@@ -771,16 +779,43 @@ function readinessCard(s: ReceiverState) {
   );
 }
 
+async function newPin() {
+  if (!confirm("Make a new PIN? The current PIN and QR code stop working. Paired tablets stay paired.")) return;
+  try {
+    const res = await fetch("/api/operator/pin", { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    operatorInfo = await res.json();
+    toast("New PIN ready", true);
+  } catch (err) {
+    toast(`Could not make a new PIN: ${(err as Error).message}`);
+  }
+  render();
+}
+
+/** Desktop app: QR code (scan with the tablet's camera), address and PIN for pairing. */
 function operatorCard() {
   if (!operator || !operatorInfo) return null;
+  const qrs = operatorInfo.qr ?? [];
+  const sel = qrs[Math.min(qrIndex, qrs.length - 1)];
+  const qrBox = h("div", { class: "qr", "data-testid": "pair-qr", role: "img", "aria-label": sel ? `QR code for ${sel.url}` : "QR code" });
+  if (sel) qrBox.innerHTML = sel.svg;
   return card(
     {},
-    cardHead(TabletSmartphone, "Pair a tablet"),
+    cardHead(TabletSmartphone, "Pair a tablet", h("button", { class: "btn-sm btn-ghost", onclick: () => void newPin() }, ic(RefreshCw), "New PIN")),
     h(
       "div",
-      { class: "spread", style: "align-items:flex-end" },
-      h("div", { class: "stack-sm" }, h("span", { class: "muted small" }, "On the same network, open:"), ...operatorInfo.controlUrls.map((u) => h("strong", { class: "code" }, u))),
-      h("div", { style: "text-align:right" }, h("div", { class: "eyebrow" }, "PIN"), h("div", { class: "pin" }, operatorInfo.pin)),
+      { class: "pair-grid" },
+      sel ? qrBox : null,
+      h(
+        "div",
+        { class: "stack" },
+        h("p", { class: "small text-2" }, "Scan with the tablet's camera (same Wi-Fi as this computer), then tap Pair. Or open the address and enter the PIN."),
+        qrs.length > 1
+          ? h("div", { class: "seg", role: "group", "aria-label": "Network address" }, ...qrs.map((q, i) => h("button", { "aria-pressed": String(i === qrIndex), onclick: () => ((qrIndex = i), render()) }, new URL(q.url).hostname)))
+          : null,
+        h("strong", { class: "code" }, sel?.url ?? operatorInfo.controlUrls[0] ?? ""),
+        h("div", {}, h("div", { class: "eyebrow" }, "PIN"), h("div", { class: "pin" }, operatorInfo.pin)),
+      ),
     ),
   );
 }

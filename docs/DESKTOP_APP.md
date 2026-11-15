@@ -128,10 +128,17 @@ window (the display window hides its menu).
 
 1. Connect the tablet to the same network as the presentation computer (the
    dedicated Resonance router at events).
-2. Open the address shown in the operator console, for example
-   `http://192.168.1.20:7420/control`, or use **Open live control** in the
-   event's Presentation tab.
-3. Enter the PIN from the operator console. The tablet stays paired after that.
+2. **Quickest:** in the operator console, click the **PIN** chip (or open
+   **System → Pair a tablet**) and scan the QR code with the tablet's camera.
+   The PIN is filled in; name the device and tap **Pair**.
+3. **Or** open the address shown there, for example
+   `http://192.168.1.20:7420/control` (or **Open live control** in the event's
+   Presentation tab), and enter the PIN. The tablet stays paired after that.
+
+**New PIN** (next to the QR code) makes a fresh PIN: an old photo of the QR
+code or PIN stops working, and tablets already paired stay paired. If the
+computer has several network addresses, choose the one on the event Wi-Fi
+above the QR code.
 
 The platform's **Live** tab can also control the screen while there is
 internet. Without internet, use the live control page.

@@ -382,6 +382,17 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     await tablet.close();
   });
 
+  it("pairs a tablet from the operator console's QR code (PIN in the link)", async () => {
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await phone.goto(`${r.localUrl}/control#pin=${r.pairing.pin}`);
+    expect(await phone.inputValue('input[inputmode="numeric"]')).toBe(r.pairing.pin);
+    expect(new URL(phone.url()).hash).toBe(""); // the PIN does not stay in the address bar
+    await phone.getByText(/filled in from the QR code/).waitFor();
+    await phone.click('button[type="submit"]');
+    await phone.getByText("Receiver connected").waitFor();
+    await phone.close();
+  });
+
   it("reconnects after the display page reloads", async () => {
     expect(await cmd({ type: "TIMER", action: "SHOW" })).toMatchObject({ ok: true });
     await page.reload();

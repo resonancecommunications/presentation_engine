@@ -131,7 +131,24 @@ describe("pairing and access", () => {
     expect((await fetch(`${base}/api/operator`)).status).toBe(401);
     const token = await r.pairing.issue("Operator console");
     const res = await fetch(`${base}/api/operator`, { headers: { authorization: `Bearer ${token}` } });
-    expect(((await res.json()) as { pin: string }).pin).toBe(r.pairing.pin);
+    const info = (await res.json()) as { pin: string; controlUrls: string[]; qr: { url: string; svg: string }[] };
+    expect(info.pin).toBe(r.pairing.pin);
+    // one QR code per address, pairing in one tap
+    expect(info.qr.map((q) => q.url)).toEqual(info.controlUrls);
+    expect(info.qr[0]?.svg).toMatch(/^<svg[\s\S]*<\/svg>\s*$/);
+  });
+
+  it("makes a new PIN from the operator console; paired tablets stay paired", async () => {
+    const op = await r.pairing.issue("Operator console");
+    const tablet = await r.pairing.issue("Tablet");
+    const before = r.pairing.pin;
+    expect((await fetch(`${base}/api/operator/pin`, { method: "POST" })).status).toBe(401);
+    const res = await fetch(`${base}/api/operator/pin`, { method: "POST", headers: { authorization: `Bearer ${op}` } });
+    const info = (await res.json()) as { pin: string };
+    expect(info.pin).toBe(r.pairing.pin);
+    expect(info.pin).not.toBe(before);
+    expect(r.pairing.verify(tablet)).toBe(true);
+    expect(await r.pairing.pair(before, "Old photo")).toBeNull();
   });
 });
 
