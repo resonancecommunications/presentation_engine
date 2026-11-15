@@ -152,6 +152,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
             if (recovered) void scheduler.syncAll();
           },
           () => void handleRevoked(c),
+          controlUrls,
         )
       : null;
   relay = makeRelay(client);

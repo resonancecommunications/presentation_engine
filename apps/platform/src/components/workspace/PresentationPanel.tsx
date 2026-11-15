@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, RefreshCw, Settings2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, QrCode, RefreshCw, Settings2, X } from "lucide-react";
 import { useMe } from "@/components/AppShell";
 import { confirmDialog } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
@@ -159,22 +159,164 @@ function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eve
         </div>
       </div>
 
-      {d.online && d.controlUrls?.length ? (
-        <div className="stack-sm">
-          <span className="muted small">Live control: open it on a tablet on the venue network, then pair once with the PIN shown on the presentation computer.</span>
-          <div className="row">
-            {d.controlUrls.map((u) => (
-              <a key={u} className="btn btn-dark" href={u} target="_blank" rel="noreferrer">
-                <ExternalLink />
-                Open live control · {new URL(u).host}
-              </a>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <span className="muted small">Live control becomes available here when the presentation computer is running and online.</span>
-      )}
+      <LiveControl device={d} eventId={eventId} />
     </div>
+  );
+}
+
+type LiveLink = { host: string; url: string };
+
+/** A random id this browser keeps, so opening live control again replaces its earlier pairing. */
+function browserId(): string {
+  try {
+    let id = localStorage.getItem("resonance.browserId");
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem("resonance.browserId", id);
+    }
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+/**
+ * Live control of a presentation computer: open it in this browser, already
+ * paired (the platform checks the person's access), or share it to a tablet or
+ * phone with a QR code that pairs with the computer's PIN. The control page is
+ * served by the computer on the venue network.
+ */
+function LiveControl({ device: d, eventId }: { device: EventDeviceRow; eventId: string }) {
+  const [busy, setBusy] = useState<"open" | "share" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [share, setShare] = useState<{ pin: string; links: LiveLink[] } | null>(null);
+  const hosts = (d.controlUrls ?? []).map((u) => new URL(u).host);
+  const [host, setHost] = useState<string | null>(null);
+  const chosen = host && hosts.includes(host) ? host : (hosts[0] ?? null);
+  const pick = (links: LiveLink[]) => links.find((l) => l.host === chosen) ?? links[0]!;
+
+  const request = (mode: "open" | "share") =>
+    api<{ pin?: string; links: LiveLink[] }>(`/api/events/${eventId}/devices/${d.id}/live-control`, { method: "POST", body: { mode, ...(mode === "open" ? { browserId: browserId() } : {}) } });
+
+  async function openHere() {
+    setError(null);
+    setBusy("open");
+    // Opened now, while the click counts, or the browser blocks the new tab.
+    const tab = window.open("", "_blank");
+    if (tab) tab.document.title = "Opening live control…";
+    try {
+      const { links } = await request("open");
+      const url = pick(links).url;
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = url;
+      } else window.location.href = url;
+    } catch (err) {
+      tab?.close();
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function openShare() {
+    setError(null);
+    setBusy("share");
+    try {
+      const r = await request("share");
+      setShare({ pin: r.pin ?? "", links: r.links });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!d.online || !hosts.length) {
+    return <span className="muted small">Live control becomes available here when the presentation computer is running and online.</span>;
+  }
+  if (!d.relayConnected) {
+    // No platform connection right now: the plain address still works on the venue network (pair with the PIN).
+    return (
+      <div className="stack-sm">
+        <span className="muted small">The presentation computer is not connected to the platform right now. On the venue network, open live control and pair with the PIN shown on the computer.</span>
+        <div className="row">
+          {(d.controlUrls ?? []).map((u) => (
+            <a key={u} className="btn" href={u} target="_blank" rel="noreferrer">
+              <ExternalLink />
+              {new URL(u).host}
+            </a>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="stack-sm">
+      <span className="muted small">Live control works on the venue network. Open it here, or share it to a tablet or phone.</span>
+      {hosts.length > 1 && (
+        <div className="filter-chips" role="group" aria-label="Network address">
+          {hosts.map((h) => (
+            <button key={h} aria-pressed={h === chosen} onClick={() => setHost(h)}>
+              {h}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row">
+        <button className="btn-dark" onClick={() => void openHere()} disabled={busy !== null} data-testid="open-live-control">
+          <ExternalLink />
+          {busy === "open" ? "Opening…" : "Open live control"}
+        </button>
+        <button onClick={() => void openShare()} disabled={busy !== null} data-testid="share-live-control">
+          <QrCode />
+          {busy === "share" ? "Getting the code…" : "Share to device"}
+        </button>
+      </div>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+      {share && <ShareDialog device={d.name} pin={share.pin} link={pick(share.links)} onClose={() => setShare(null)} />}
+    </div>
+  );
+}
+
+/** QR code a tablet or phone scans to open live control with the PIN filled in. */
+function ShareDialog({ device, pin, link, onClose }: { device: string; pin: string; link: LiveLink; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [svg, setSvg] = useState<string | null>(null);
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+  }, []);
+  useEffect(() => {
+    let live = true;
+    void import("qrcode").then((QR) =>
+      QR.toString(link.url, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#03140f", light: "#ffffff" } }).then((s) => live && setSvg(s)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [link.url]);
+  return (
+    <dialog ref={ref} className="dialog share-dialog" onCancel={(e) => (e.preventDefault(), onClose())} data-testid="share-dialog">
+      <div className="dialog-body stack">
+        <div className="row">
+          <h3 className="grow">Share live control</h3>
+          <button className="btn-ghost btn-sm" onClick={onClose} aria-label="Close">
+            <X />
+          </button>
+        </div>
+        <p className="text-2">Scan with the camera of a tablet or phone on the venue network. It opens live control for “{device}” with the PIN filled in: name the device, then tap Pair.</p>
+        {/* Generated here from the link, by the qrcode library. */}
+        <div className="share-qr" role="img" aria-label={`QR code for ${link.host}`} dangerouslySetInnerHTML={svg ? { __html: svg } : undefined} />
+        <div className="stack-sm" style={{ alignItems: "center" }}>
+          <span className="muted small">Or open {link.host}/control and enter the PIN</span>
+          <span className="join-pin">{pin}</span>
+        </div>
+      </div>
+    </dialog>
   );
 }
 

@@ -84,12 +84,28 @@ export type RelayMessage =
   | { id: string; kind: "command"; command: z.infer<typeof commandSchema> }
   | { id: string; kind: "task"; task: RelayTask; eventId: string }
   /** Administrator unpairs a tablet (controllers cannot unpair themselves). */
-  | { id: string; kind: "unpair"; controllerId: string };
+  | { id: string; kind: "unpair"; controllerId: string }
+  /**
+   * Live control from the workspace: the receiver answers with its pairing PIN
+   * and control addresses (for the "Share to device" QR code) and, when
+   * `browser` is given, pairs that browser and returns its controller token.
+   */
+  | { id: string; kind: "pair_link"; browser?: { name: string; id: string } };
+
+/** What a receiver answers to `pair_link`. */
+export const pairLinkSchema = z.object({
+  pin: z.string().regex(/^\d{6}$/),
+  controlUrls: z.array(z.url().max(300)).max(10),
+  token: z.string().startsWith("rctl_").max(200).optional(),
+});
+export type PairLink = z.infer<typeof pairLinkSchema>;
 
 export const relayResultSchema = z.object({
   id: z.string().min(1).max(80),
   ok: z.boolean(),
   error: z.string().max(500).nullable().optional(),
+  /** Answer to `pair_link`. */
+  pairLink: pairLinkSchema.optional(),
 });
 export type RelayResult = z.infer<typeof relayResultSchema>;
 

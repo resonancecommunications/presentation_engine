@@ -106,6 +106,14 @@ export class RelayHub {
     return this.request(deviceId, "unpair", (id) => ({ id, kind: "unpair", controllerId }), timeoutMs);
   }
 
+  /**
+   * Live control from the workspace: the receiver's pairing PIN and addresses,
+   * and a controller token when a browser is to be paired.
+   */
+  sendPairLink(deviceId: string, browser?: { name: string; id: string }, timeoutMs = RELAY_RESULT_TIMEOUT_MS): Promise<RelayResult> {
+    return this.request(deviceId, "pair", (id) => ({ id, kind: "pair_link", ...(browser ? { browser } : {}) }), timeoutMs);
+  }
+
   private request(deviceId: string, prefix: string, build: (id: string) => RelayMessage, timeoutMs: number): Promise<RelayResult> {
     if (!this.isConnected(deviceId)) {
       throw new AppError(

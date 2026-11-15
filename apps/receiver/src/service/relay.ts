@@ -25,6 +25,8 @@ export class RelayClient {
     private readonly onConnectivity: (online: boolean, recovered: boolean) => void = () => {},
     /** The platform refused this computer's token (revoked by an administrator). */
     private readonly onRevoked: () => void = () => {},
+    /** This computer's live-control addresses on the venue network. */
+    private readonly controlUrls: () => string[] = () => [],
   ) {}
 
   /** The relay's own view of connectivity (independent of heartbeats), reported on change only. */
@@ -82,6 +84,13 @@ export class RelayClient {
       if (ok) this.hub.disconnectController(m.controllerId);
       void this.scheduler.heartbeat(); // the admin's list updates right away
       await this.client.relayResult({ id: m.id, ok, error: ok ? null : "This tablet is no longer paired" }).catch(() => {});
+      return;
+    }
+    if (m.kind === "pair_link") {
+      // A browser from the workspace: pair it right away (it opens live control signed in).
+      const token = m.browser ? await this.pairing.issueForBrowser(m.browser.name, m.browser.id) : undefined;
+      if (token) void this.scheduler.heartbeat(); // the admin's list of paired devices updates
+      await this.client.relayResult({ id: m.id, ok: true, error: null, pairLink: { pin: this.pairing.pin, controlUrls: this.controlUrls(), ...(token ? { token } : {}) } }).catch(() => {});
       return;
     }
     // Tasks can take minutes (large downloads, hashing): don't block commands.

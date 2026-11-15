@@ -18,6 +18,8 @@ interface StoredController {
   createdAt: string;
   /** The presentation computer's own operator window (re-issued at each start). */
   operator?: boolean;
+  /** Hash of the browser id, for a browser paired from the platform workspace. */
+  browserKey?: string;
 }
 
 /** A paired controller as the administrator sees it (no token material). */
@@ -72,6 +74,20 @@ export class PairingStore {
     const b = Buffer.from(this.data.pin.padEnd(6).slice(0, 12));
     if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
     return this.issue(name);
+  }
+
+  /**
+   * A browser opened live control from the platform workspace (the platform
+   * checked the person's access). Pairing the same browser again replaces its
+   * earlier pairing instead of adding another.
+   */
+  async issueForBrowser(name: string, browserId: string): Promise<string> {
+    const browserKey = hash(`browser:${browserId}`);
+    this.data.controllers = this.data.controllers.filter((c) => c.browserKey !== browserKey);
+    const token = await this.issue(name);
+    this.data.controllers.at(-1)!.browserKey = browserKey;
+    await this.save();
+    return token;
   }
 
   /** Issues a controller token without a PIN. */

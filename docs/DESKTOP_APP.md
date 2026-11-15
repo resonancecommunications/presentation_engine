@@ -156,8 +156,22 @@ window (the display window hides its menu).
    **System → Pair a tablet**) and scan the QR code with the tablet's camera.
    The PIN is filled in; name the device and tap **Pair**.
 3. **Or** open the address shown there, for example
-   `http://192.168.1.20:7420/control` (or **Open live control** in the event's
-   Presentation tab), and enter the PIN. The tablet stays paired after that.
+   `http://192.168.1.20:7420/control`, and enter the PIN. The tablet stays
+   paired after that.
+
+**From the platform** (event → **Presentation** tab, while the presentation
+computer is online):
+
+- **Open live control** opens the controls in this browser, already paired:
+  the platform checks that you can work on the event, and the computer pairs
+  the browser. Opening it again from the same browser replaces its earlier
+  pairing. The browser must be on the venue network.
+- **Share to device** shows a QR code to scan with a tablet or phone on the
+  venue network. It opens live control with the PIN filled in; name the
+  device and tap **Pair**.
+
+Browsers paired this way are listed with the tablets (for example
+"Dana · browser") and are unpaired the same way.
 
 **New PIN** (next to the QR code) makes a fresh PIN: an old photo of the QR
 code or PIN stops working, and tablets already paired stay paired. If the

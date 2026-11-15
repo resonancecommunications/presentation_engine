@@ -12,6 +12,7 @@ import { DELETE as delChecklist, PATCH as patchChecklist } from "@/app/api/event
 import { GET as readiness } from "@/app/api/events/[id]/readiness/route";
 import { POST as verify } from "@/app/api/events/[id]/readiness/verify/route";
 import { POST as relayCommand } from "@/app/api/events/[id]/devices/[deviceId]/commands/route";
+import { POST as liveControl } from "@/app/api/events/[id]/devices/[deviceId]/live-control/route";
 import { GET as relayPoll } from "@/app/api/devices/relay/route";
 import { POST as relayResult } from "@/app/api/devices/relay/results/route";
 import { POST as createDevice } from "@/app/api/devices/route";
@@ -226,6 +227,35 @@ describe("relay", () => {
     // gone from the administrator's list right away
     const listed = (await call(listDevices, { cookie: admin })).data.devices.find((d: { id: string }) => d.id === dev.id);
     expect(listed.lastStatus.paired).toEqual([operator]);
+  });
+
+  it("opens live control in this browser already paired, or shares a QR link that pairs with the PIN", async () => {
+    const dev = await device();
+    await call(relayPoll, { headers: bearer(dev.token), url: "http://localhost:3000/api/devices/relay?wait=0" });
+    const params = { id: eventId, deviceId: dev.id };
+    const answer = async (pairLink: Record<string, unknown>) => {
+      const { data } = await call(relayPoll, { headers: bearer(dev.token), url: "http://localhost:3000/api/devices/relay?wait=5" });
+      await call(relayResult, { body: { id: data.messages[0].id, ok: true, pairLink }, headers: bearer(dev.token) });
+      return data.messages[0];
+    };
+    const urls = ["http://192.168.1.20:7420/control", "javascript:alert(1)"];
+
+    // open: the platform asks the computer to pair this browser and returns a signed-in link
+    const browserId = "b".repeat(32);
+    const opening = call(liveControl, { body: { mode: "open", browserId }, params, cookie });
+    const sent = await answer({ pin: "123456", controlUrls: urls, token: "rctl_abc" });
+    expect(sent).toMatchObject({ kind: "pair_link", browser: { id: browserId, name: expect.stringContaining("browser") } });
+    expect((await opening).data).toEqual({ links: [{ host: "192.168.1.20:7420", url: "http://192.168.1.20:7420/control#paired=rctl_abc" }] }); // only web addresses
+
+    // share: no pairing, the QR link carries the PIN
+    const sharing = call(liveControl, { body: { mode: "share" }, params, cookie });
+    expect(await answer({ pin: "123456", controlUrls: urls })).toEqual({ id: expect.any(String), kind: "pair_link" });
+    expect((await sharing).data).toEqual({ pin: "123456", links: [{ host: "192.168.1.20:7420", url: "http://192.168.1.20:7420/control#pin=123456" }] });
+
+    // computers not assigned to the event are refused
+    const other = await device("Other PC");
+    await call(assignDevices, { method: "PUT", body: { deviceIds: [dev.id] }, params: { id: eventId }, cookie });
+    expect((await call(liveControl, { body: { mode: "share" }, params: { id: eventId, deviceId: other.id }, cookie })).status).toBe(403);
   });
 
   it("rejects commands for other events' files and unassigned devices", async () => {

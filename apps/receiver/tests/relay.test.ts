@@ -191,6 +191,28 @@ describe("platform relay", () => {
     expect(platform.results.find((x) => x.id === "unpair-2")?.ok).toBe(false);
   });
 
+  it("answers live control from the workspace: pairs the browser once, or just gives the PIN for a QR code", async () => {
+    platform.push({ id: "pair-1", kind: "pair_link" });
+    await until(() => platform.results.find((x) => x.id === "pair-1"));
+    const share = platform.results.find((x) => x.id === "pair-1")!;
+    expect(share).toMatchObject({ ok: true, pairLink: { pin: r.pairing.pin, controlUrls: r.controlUrls() } });
+    expect(share.pairLink).not.toHaveProperty("token");
+
+    const browser = { name: "Dana · browser", id: "browser-0123456789abcdef" };
+    platform.push({ id: "pair-2", kind: "pair_link", browser });
+    await until(() => platform.results.find((x) => x.id === "pair-2"));
+    const first = (platform.results.find((x) => x.id === "pair-2")!.pairLink as { token: string }).token;
+    expect(r.pairing.verify(first)).toBe(true);
+
+    // the same browser again: its earlier pairing is replaced, not added to
+    platform.push({ id: "pair-3", kind: "pair_link", browser });
+    await until(() => platform.results.find((x) => x.id === "pair-3"));
+    const second = (platform.results.find((x) => x.id === "pair-3")!.pairLink as { token: string }).token;
+    expect(r.pairing.verify(second)).toBe(true);
+    expect(r.pairing.verify(first)).toBe(false);
+    expect(r.pairing.list().filter((c) => c.name === browser.name)).toHaveLength(1);
+  });
+
   it("recovers after a platform outage and catches up with a sync right away", async () => {
     await until(() => platform.polls > 0 && platform.eventListCalls > 0 && !r.state.receiver.syncing);
     platform.down = true;

@@ -79,8 +79,14 @@ const hashParams = new URLSearchParams(location.hash.slice(1));
 const hashToken = hashParams.get("token");
 /** PIN from the operator console's QR code (`/control#pin=123456`): pairing in one tap. */
 const qrPin = /^\d{6}$/.test(hashParams.get("pin") ?? "") ? hashParams.get("pin") : null;
+/** A browser paired from the platform workspace ("Open live control"): a tablet-like controller, not the operator console. */
+const pairedToken = hashParams.get("paired")?.startsWith("rctl_") ? hashParams.get("paired") : null;
 if (hashToken) store(TOKEN_KEY, hashToken);
-if (hashToken || qrPin) history.replaceState(null, "", location.pathname);
+if (pairedToken) {
+  store(TOKEN_KEY, pairedToken);
+  store("resonance.operator", "0");
+}
+if (hashToken || qrPin || pairedToken) history.replaceState(null, "", location.pathname);
 const operator = !!hashToken || load("resonance.operator") === "1";
 if (hashToken) store("resonance.operator", "1");
 

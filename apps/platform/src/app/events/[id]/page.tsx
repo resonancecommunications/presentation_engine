@@ -588,6 +588,7 @@ const ACTION_LABELS: Record<string, string> = {
   "checklist.removed": "Checklist item removed",
   "readiness.verify_requested": "File verification requested",
   "presentation.command": "Presentation",
+  "presentation.browser_paired": "Live control opened in a browser",
   "report.note_saved": "Report notes saved",
   "report.photo_added": "Report photo added",
   "report.photo_removed": "Report photo removed",
@@ -601,6 +602,7 @@ function describe(a: ActivityRow): string {
   const auto = d.automatic ? " (automatic)" : "";
   if (a.action === "file.version_uploaded") return `${label}${title}: v${String(d.version)}`;
   if (a.action === "event.join_pin_changed" && d.revokedDevice) return `${label}: “${String(d.revokedDevice)}” was revoked`;
+  if (a.action === "presentation.browser_paired") return `${label}: ${String(d.device)}`;
   if (a.action === "device.joined") return `${label}: ${String(d.device)}`;
   if (a.action === "device.left") return `${label}: ${String(d.device)} (joined “${String(d.joined)}”)`;
   if (a.action === "presentation.command") return `${label}: ${String(d.command).replace(/_/g, " ").toLowerCase()} on ${String(d.device)}${d.ok ? "" : " (failed)"}`;

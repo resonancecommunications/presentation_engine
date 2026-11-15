@@ -518,3 +518,24 @@ Revoking used to block only platform requests. The receiver read the refusal as
   new device.
 - **Limit:** a computer revoked while offline keeps its files until it next
   reaches the platform.
+
+### ADR-32 Live control from the workspace: open here or share by QR
+
+The Presentation tab's plain link to the control page is replaced by two
+actions. Both go through the relay (`pair_link` message), so the computer must
+be connected to the platform; without it the plain addresses are still shown.
+
+- **Open live control:** `POST /api/events/:id/devices/:deviceId/live-control`
+  `{mode: "open", browserId}`. The platform checks event access (same rule as
+  workspace commands), then the receiver issues a controller token for
+  "<name> · browser". The browser opens `…/control#paired=<token>`: a fragment,
+  so it never reaches a server log. `#paired` makes a tablet-like controller,
+  never the operator console (`#token`). `browserId` is a random id kept in
+  the browser's localStorage, stored on the receiver only as a hash, so
+  opening again replaces that browser's pairing. Logged as
+  `presentation.browser_paired`.
+- **Share to device:** `{mode: "share"}` returns the receiver's current PIN and
+  `…/control#pin=<pin>` links. The QR code is drawn in the browser with
+  `qrcode`, the same one-tap pairing as the desktop app's QR code. No token is
+  issued.
+- **Addresses:** only http(s) control URLs from the receiver are passed on.
