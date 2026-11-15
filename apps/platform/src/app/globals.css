@@ -266,6 +266,8 @@
 .device-card .stats .stat .v { font-size: var(--text-md); }
 @media (max-width: 760px) { .device-card .stats { grid-template-columns: 1fr 1fr; } }
 .device-icon { width: 40px; height: 40px; border-radius: var(--r); display: grid; place-items: center; background: var(--deep); color: var(--teal); flex: 0 0 auto; }
+/* Event PIN for joining from the desktop app (admin) */
+.join-pin { font-family: var(--font-display); font-size: 2.4rem; font-weight: 600; letter-spacing: .3em; font-variant-numeric: tabular-nums; color: var(--accent-text); }
 /* Admin → Presentation computers: tablets paired with each computer's live control */
 tr.sub-row td { padding-top: 0; border-top: 0; }
 tr:has(+ tr.sub-row) td { border-bottom: 0; }

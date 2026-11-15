@@ -10,7 +10,7 @@
  *   serve [--port 7420]       run the receiver: LAN control server, display, auto-sync
  *   pin [--reset]             show / regenerate the tablet pairing PIN (--reset also unpairs all tablets)
  */
-import { defaultDataDir, loadConfig, loadDataDir, saveConfig } from "./config.ts";
+import { defaultConfigPath, defaultDataDir, loadConfig, loadDataDir, saveConfig } from "./config.ts";
 import { LocalStore } from "./localStore.ts";
 import { PlatformClient } from "./platformClient.ts";
 import { reportVerification, syncEvent, verifyEvent } from "./sync.ts";
@@ -110,19 +110,19 @@ async function main(argv: string[]): Promise<number> {
     case "serve": {
       const { startReceiver } = await import("./service/index.ts");
       const port = Number(arg(args, "port") ?? 7420);
-      let platform: { url: string; token: string; deviceName: string | null } | undefined;
+      let platform: { url: string; token: string; deviceName: string | null; joinedEvent?: { id: string; title: string } | null } | undefined;
       let dataDir: string;
       try {
         const config = await loadConfig();
         const me = await new PlatformClient(config.platformUrl, config.deviceToken).whoAmI().catch(() => null);
-        platform = { url: config.platformUrl, token: config.deviceToken, deviceName: me?.device.name ?? null };
+        platform = { url: config.platformUrl, token: config.deviceToken, deviceName: me?.device.name ?? null, joinedEvent: config.joinedEvent ?? null };
         dataDir = config.dataDir;
         if (!me) console.log("Platform not reachable — starting in offline mode with local files (will keep retrying).");
       } catch {
         dataDir = await loadDataDir();
-        console.log("Receiver not configured with the platform — running offline with local files only.");
+        console.log("Not connected to a platform yet — join an event from the operator console (or run configure). Running with local files only.");
       }
-      const r = await startReceiver({ dataDir, platform, port });
+      const r = await startReceiver({ dataDir, platform, port, configFile: defaultConfigPath() });
       console.log(`\nResonance receiver ${r.state.receiver.version} running`);
       console.log(`  Display (open fullscreen on the projector): ${r.localUrl}/display`);
       for (const u of r.controlUrls()) console.log(`  Tablet control: ${u}`);

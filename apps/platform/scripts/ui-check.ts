@@ -94,22 +94,39 @@ try {
   }
   step("assigned files to program items");
 
-  // ---- register a presentation computer (admin API) and assign it in the UI
+  // ---- the administrator opens joining; the presentation computer joins from the desktop app with the PIN
   const deviceName = `UI check receiver ${Date.now().toString(36)}`;
-  const dev = await page.evaluate(async (name) => {
-    const r = await fetch("/api/devices", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
-    return (await r.json()) as { device: { id: string }; token: string };
-  }, deviceName);
   await page.getByRole("tab", { name: /Presentation/ }).click();
-  await page.getByRole("button", { name: /Assign a presentation computer|Change assigned computers/ }).click();
-  await page.getByLabel(deviceName).check();
-  await page.getByRole("button", { name: "Save" }).click();
-  await page.locator(".item-title", { hasText: deviceName }).waitFor();
-  step("assigned the presentation computer in the Presentation tab");
+  const joinCard = page.getByTestId("join-card");
+  await joinCard.getByRole("button", { name: "Open joining" }).click();
+  const pin = (await joinCard.getByTestId("join-pin").innerText()).trim();
+  if (!/^\d{6}$/.test(pin)) throw new Error(`unexpected join PIN "${pin}"`);
+  await shot(page, "join-admin");
+  step("administrator opened joining: the event PIN is shown in the Presentation tab");
 
-  // ---- start a real receiver + headless display
   const dataDir = mkdtempSync(path.join(tmpdir(), "resonance-ui-check-"));
-  receiver = await startReceiver({ dataDir, host: "127.0.0.1", port: 0, platform: { url: BASE, token: dev.token, deviceName } });
+  receiver = await startReceiver({
+    dataDir,
+    host: "127.0.0.1",
+    port: 0,
+    configFile: path.join(dataDir, "receiver.json"),
+    browsePlatforms: async () => [{ url: BASE, name: "UI check platform" }], // stands in for the mDNS announcement
+  });
+  const operatorConsole = await browser.newPage({ viewport: { width: 1000, height: 820 } });
+  await operatorConsole.goto(`${receiver.localUrl}/control#token=${await receiver.pairing.issueOperator()}`);
+  await operatorConsole.getByTestId("join-view").getByRole("button", { name: title }).click();
+  await operatorConsole.getByLabel("Event PIN").fill(pin);
+  await operatorConsole.getByLabel("This computer's name").fill(deviceName);
+  await shot(operatorConsole, "join-desktop");
+  await operatorConsole.getByRole("button", { name: "Join", exact: true }).click();
+  await until(() => receiver!.state.receiver.joinedEvent?.id === eventId, "the computer joined the event");
+  await page.reload();
+  await page.getByRole("tab", { name: /Presentation/ }).click();
+  await page.locator(".item-title", { hasText: deviceName }).waitFor();
+  step("presentation computer joined from the desktop app with the PIN and appears in the Presentation tab");
+  await operatorConsole.close();
+
+  // ---- headless display
   const display = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await display.goto(`${receiver.localUrl}/display`);
   await until(() => receiver!.state.display.connected, "display connected");

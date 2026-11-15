@@ -30,44 +30,68 @@ cd apps/receiver
 node node_modules/electron/install.js
 ```
 
-## 2. Register the computer on the platform
-
-The platform must be running and reachable from this computer.
-
-1. Sign in as an administrator → **Devices** → **Register a presentation computer**.
-   Give it a name, for example "Main stage laptop".
-2. **Copy the token now.** It is shown only once. If it is lost, revoke the
-   device and register it again.
-3. Open the event → **Presentation** tab → assign the computer to the event.
-
-For a local test on one machine, start the platform in another terminal with
-`pnpm dev` (address `http://localhost:3000`). To create the first
-administrator, see the main [README](../README.md).
-
-## 3. Connect the app to the platform
-
-```bash
-cd apps/receiver
-pnpm cli configure --url https://your-platform-address --token rdev_PASTE_TOKEN
-```
-
-This checks the token with the platform and saves the settings in
-`~/.resonance/receiver.json` (Windows: `%USERPROFILE%\.resonance\receiver.json`).
-The file contains a credential and is readable only by your user.
-
-Optional: `--data-dir <folder>` stores event files somewhere other than the
-default `~/Resonance`.
-
-## 4. Start the app
+## 2. Start the app
 
 ```bash
 cd apps/receiver
 pnpm app
 ```
 
-From the repository root, `pnpm receiver:app` does the same. The command
-builds the app and starts it, and it works from a VS Code terminal.
+From the repository root, `pnpm receiver:app` does the same.
 
+## 3. Join an event (no terminal, no token)
+
+1. **Administrator, on the platform:** open the event → **Presentation** tab →
+   **Join from the desktop app** → **Open joining**. A 6-digit **event PIN**
+   appears. Only administrators see it; give it to the technician.
+2. **On the presentation computer:** the operator console shows **Join an
+   event**. Events open for joining are found automatically:
+   - **On this network:** a platform server on the same network announces
+     itself (Bonjour / mDNS). Nothing to type.
+   - **Online:** the Resonance platform address built into the app.
+   - **Not listed?** Click **Enter the platform address**, for networks that
+     block discovery.
+3. Choose the event, enter the PIN, check the computer's name and click
+   **Join**. The computer is registered and assigned to the event, and its
+   files start downloading.
+4. **Tablets:** scan the QR code under **System → Pair a tablet** (see
+   section 5).
+
+The app remembers the event. Next time it starts, it reconnects by itself.
+To present another event, go to **System → This computer → Join another
+event**. A computer is in one event at a time: joining a new one leaves the
+previous one, and its files stay on the computer until you remove them.
+
+**Joining closes on its own** after the event ends (plus 12 hours), when the
+event is completed, and after 20 wrong PINs. In that last case the
+administrator makes a **New PIN**. **New PIN** also stops an old PIN working,
+and computers that already joined stay in the event. The administrator can
+**Close joining** at any time.
+
+The platform announces itself on the local network unless it is started with
+`RESONANCE_ADVERTISE=0`. Its name in the list comes from
+`RESONANCE_PLATFORM_NAME`. The built-in online address is set when the app is
+built, with `RESONANCE_DEFAULT_PLATFORM_URL`.
+
+### Advanced: connect with a token
+
+For setups without the operator console (for example `pnpm cli serve`), an
+administrator can register the computer under **Devices → Register manually**
+and copy its token. Then run:
+
+```bash
+cd apps/receiver
+pnpm cli configure --url https://your-platform-address --token rdev_PASTE_TOKEN
+```
+
+Both ways save the settings in `~/.resonance/receiver.json`
+(Windows: `%USERPROFILE%\.resonance\receiver.json`). The file holds a
+credential and only your user can read it. Add `--data-dir <folder>` to store
+event files somewhere other than `~/Resonance`.
+
+## 4. The app's windows
+
+`pnpm app` builds the app and starts it, and it works from a VS Code terminal.
 Two windows open:
 
 | Window | Where | What it is |
@@ -271,7 +295,9 @@ Files you add to these folders by hand are never deleted by a sync.
 | Problem | What to do |
 | --- | --- |
 | "Electron failed to install correctly" | `node node_modules/electron/install.js` in `apps/receiver` |
-| The app opens without platform data ("running offline") | Run `pnpm cli status`. Check the platform address, the internet connection and the token; re-run `configure` if needed |
+| The app opens without platform data ("running offline") | Check the network. If the event is no longer listed under **System → This computer**, use **Join another event** with a fresh PIN from the administrator |
+| **Join an event** lists nothing | The administrator must open joining in the event's Presentation tab. The platform server must be on the same network (or online), and the network must allow Bonjour/mDNS. Otherwise use **Enter the platform address** |
+| "Wrong PIN" or "Joining is closed" | Ask the administrator for the current PIN. After 20 wrong PINs, joining closes until they make a new PIN |
 | The tablet cannot open the live control page | Same Wi-Fi as the computer? Client/AP isolation off on the router? Firewall prompt allowed? |
 | Display window on the laptop instead of the projector | Set the display to extend, not mirror; unplug and replug the cable |
 | An event or file is missing on the computer | Check the event's Presentation tab: is the computer assigned? Then press **Sync now** (System view). If it still fails, read "Last sync problem" in the operator console |
@@ -280,6 +306,6 @@ Files you add to these folders by hand are never deleted by a sync.
 | "Port already in use" | Another copy is running. Close it, or start with a different `RESONANCE_PORT` |
 | Video plays without sound | Check the computer's audio output and volume |
 | **Remove files** is disabled | The event is not marked Completed on the platform yet, or the platform is unreachable |
-| Old events still show after the platform's database was reset | They are this computer's local copies. Register the computer again (Devices), run `configure` with the new token, then remove the old events (or delete their folders under `~/Resonance/Events/` with the app closed) |
+| Old events still show after the platform's database was reset | They are this computer's local copies. Join the event again from the app with a new PIN, then remove the old events (or delete their folders under `~/Resonance/Events/` with the app closed) |
 
 **To quit:** close the display window, or press ⌘Q (macOS) / Alt+F4 (Windows).

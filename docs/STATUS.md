@@ -208,6 +208,7 @@ _Last updated: 2026-11-14 (session 6)_
 - **Embedded database lock** (new): a second process can no longer open (and corrupt) the development
   database; it gets a clear message instead (ADR-26).
 - **Live control appearance**: Light (default, like every portal) / Dark / Auto per device.
+- **Joining an event from the desktop app** (new): the app finds events open for joining on the local network (mDNS) or the built-in platform; the computer joins with the event PIN from the administrator; no terminal or token (ADR-30).
 - **Unpairing tablets** (new): only an administrator, from Admin → Presentation computers (relayed to the computer; tablets have no Unpair button).
 - **Timer in any corner** (new): the corner timer can sit in any of the four corners; sizes follow the
   screen's shorter side.

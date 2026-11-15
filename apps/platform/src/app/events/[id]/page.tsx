@@ -576,6 +576,11 @@ const ACTION_LABELS: Record<string, string> = {
   "file.renamed": "File renamed",
   "file.deleted": "File deleted",
   "event.devices_changed": "Presentation computers changed",
+  "event.join_opened": "Joining opened for presentation computers",
+  "event.join_pin_changed": "New join PIN",
+  "event.join_closed": "Joining closed",
+  "device.joined": "Presentation computer joined",
+  "device.left": "Presentation computer left",
   "checklist.added": "Checklist item added",
   "checklist.template_added": "Starter checklist added",
   "checklist.checked": "Checked",
@@ -595,6 +600,8 @@ function describe(a: ActivityRow): string {
   const change = d.from && d.to ? `: ${String(d.from)} → ${String(d.to)}` : "";
   const auto = d.automatic ? " (automatic)" : "";
   if (a.action === "file.version_uploaded") return `${label}${title}: v${String(d.version)}`;
+  if (a.action === "device.joined") return `${label}: ${String(d.device)}`;
+  if (a.action === "device.left") return `${label}: ${String(d.device)} (joined “${String(d.joined)}”)`;
   if (a.action === "presentation.command") return `${label}: ${String(d.command).replace(/_/g, " ").toLowerCase()} on ${String(d.device)}${d.ok ? "" : " (failed)"}`;
   return `${label}${a.action.startsWith("event.status") ? "" : title}${change}${auto}`;
 }

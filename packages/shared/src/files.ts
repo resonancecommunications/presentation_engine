@@ -204,6 +204,41 @@ export const heartbeatSchema = z.object({
 });
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
 
+// ------------------------------------------------------------- joining
+
+/**
+ * A presentation computer joins an event from the desktop app: it lists the
+ * events an administrator opened for joining, then sends the event's PIN.
+ */
+export const JOIN_PIN_LENGTH = 6;
+
+/** mDNS service type a platform on the local network announces (`_rcs-platform._tcp`). */
+export const PLATFORM_MDNS_TYPE = "rcs-platform";
+
+export const joinableEventSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  startsAt: z.string(),
+  venue: z.string().nullable(),
+});
+export type JoinableEvent = z.infer<typeof joinableEventSchema>;
+
+export const joinRequestSchema = z.object({
+  eventId: z.uuid(),
+  pin: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit PIN"),
+  computerName: z.string().trim().min(1).max(120),
+  /** Sent when this computer already has a token for this platform (rejoining keeps the same device). */
+  deviceToken: z.string().startsWith("rdev_").max(200).optional(),
+});
+export type JoinRequest = z.infer<typeof joinRequestSchema>;
+
+export interface JoinResult {
+  device: { id: string; name: string };
+  /** Present only when a new device was created: store it, it is not shown again. */
+  token: string | null;
+  event: JoinableEvent;
+}
+
 /** Events a device is assigned to (GET /api/devices/me/events). */
 export const deviceEventSchema = z.object({
   id: z.uuid(),

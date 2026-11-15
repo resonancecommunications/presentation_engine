@@ -84,7 +84,7 @@ export default function DevicesPage() {
 
   return (
     <div>
-      <PageHeader title="Presentation computers" subtitle="Computers running the Resonance Receiver. Each downloads the files for the events it is assigned to." />
+      <PageHeader title="Presentation computers" subtitle="Computers running the Resonance desktop app. They join an event from the app with the event PIN (open joining in the event's Presentation tab); registering one here is only needed for setups without the app." />
       <div className="stack-lg">
         {error && (
           <div className="error">
@@ -192,7 +192,7 @@ export default function DevicesPage() {
         <form className="card stack-lg" onSubmit={register} style={{ maxWidth: 560 }}>
           <div className="card-head">
             <h3>
-              <MonitorCog className="card-title-icon" /> Register a presentation computer
+              <MonitorCog className="card-title-icon" /> Register manually (advanced)
             </h3>
           </div>
           <div className="add-row">

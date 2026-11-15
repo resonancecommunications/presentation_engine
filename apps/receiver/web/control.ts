@@ -24,6 +24,9 @@ import {
   Trash2,
   Film,
   Globe,
+  LogIn,
+  Radar,
+  Wifi,
   Image as ImageIcon,
   ListOrdered,
   Maximize,
@@ -367,6 +370,209 @@ function pairView() {
       h("label", {}, "PIN", pin),
       h("label", {}, "Device name", name),
       h("button", { class: "btn-primary btn-lg btn-block", type: "submit" }, "Pair", ic(ArrowRight)),
+    ),
+  );
+}
+
+
+// ------------------------------------------------------------------ join an event (operator console)
+
+/**
+ * The presentation computer joins an event from here: events open for joining
+ * are found on the local network (and the built-in platform), the operator
+ * picks one and enters the event PIN from the administrator. No terminal.
+ */
+interface JoinableEvent { id: string; title: string; startsAt: string; venue: string | null }
+interface DiscoveredPlatform { url: string; name: string; local: boolean; events: JoinableEvent[]; error?: string }
+const join = {
+  /** "Join another event" opened from System (already joined). */
+  open: false,
+  searching: false,
+  searched: false,
+  platforms: [] as DiscoveredPlatform[],
+  computerName: "",
+  typedUrl: "",
+  showTyped: false,
+  chosen: null as { platform: DiscoveredPlatform; event: JoinableEvent } | null,
+  pin: "",
+  busy: false,
+  error: null as string | null,
+  /** The join view is redrawn only when its own state changes (keeps typing and focus). */
+  dirty: true,
+};
+const joinViewActive = () => operator && !!state && (!state.receiver.platformConfigured || join.open);
+function joinChanged() {
+  join.dirty = true;
+  render();
+}
+
+async function discover() {
+  join.searching = true;
+  join.error = null;
+  joinChanged();
+  try {
+    const q = join.typedUrl.trim() ? `?url=${encodeURIComponent(join.typedUrl.trim())}` : "";
+    const res = await fetch(`/api/join/discover${q}`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" });
+    const data = (await res.json()) as { computerName?: string; platforms?: DiscoveredPlatform[]; error?: string };
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    join.platforms = data.platforms ?? [];
+    if (!join.computerName) join.computerName = data.computerName ?? "";
+  } catch (err) {
+    join.error = (err as Error).message;
+  } finally {
+    join.searching = false;
+    join.searched = true;
+    joinChanged();
+  }
+}
+
+async function submitJoin(e: Event) {
+  e.preventDefault();
+  const c = join.chosen;
+  if (!c || join.busy) return;
+  const current = state?.receiver.joinedEvent;
+  if (current && current.id !== c.event.id && !confirm(`Leave “${current.title}” and join “${c.event.title}”? Files already on this computer stay until you remove them.`)) return;
+  join.busy = true;
+  join.error = null;
+  joinChanged();
+  try {
+    const res = await fetch("/api/join", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ platformUrl: c.platform.url, eventId: c.event.id, pin: join.pin.trim(), computerName: join.computerName.trim() || "Presentation computer" }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { event?: { id: string; title: string }; error?: string };
+    if (!res.ok || !data.event) throw new Error(data.error ?? `HTTP ${res.status}`);
+    Object.assign(join, { open: false, chosen: null, pin: "", searched: false });
+    selectedEvent = data.event.id;
+    store(EVENT_KEY, selectedEvent);
+    manifest = null;
+    setView("program");
+    toast(`Joined “${data.event.title}”. Files are syncing. To control from a tablet, scan the QR code in System.`, true);
+  } catch (err) {
+    join.error = (err as Error).message;
+  } finally {
+    join.busy = false;
+    joinChanged();
+  }
+}
+
+const fmtJoinDate = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function joinView() {
+  if (!join.searched && !join.searching) queueMicrotask(() => void discover());
+  const already = state?.receiver.platformConfigured;
+  const head = h(
+    "div",
+    { class: "stack-sm" },
+    wordmark("Presentation computer"),
+    h("h1", {}, "Join an event"),
+    h("p", { class: "muted" }, "Choose the event this computer presents, then enter the event PIN from the administrator."),
+  );
+
+  if (join.chosen) {
+    const c = join.chosen;
+    const pin = h("input", { class: "pin-input", inputmode: "numeric", maxlength: "6", placeholder: "••••••", autocomplete: "off", "aria-label": "Event PIN", value: join.pin }) as HTMLInputElement;
+    pin.addEventListener("input", () => (join.pin = pin.value.replace(/\D/g, "")));
+    const name = h("input", { type: "text", maxlength: "120", value: join.computerName }) as HTMLInputElement;
+    name.addEventListener("input", () => (join.computerName = name.value));
+    setTimeout(() => pin.focus(), 0);
+    return h(
+      "div",
+      { class: "pair join" },
+      h(
+        "form",
+        { class: "card stack-lg", onsubmit: submitJoin, style: "padding:28px", "data-testid": "join-pin" },
+        head,
+        h("div", { class: "join-chosen" }, h("strong", {}, c.event.title), h("span", { class: "small muted" }, `${fmtJoinDate(c.event.startsAt)}${c.event.venue ? ` · ${c.event.venue}` : ""}`)),
+        h("label", {}, "Event PIN", pin),
+        h("label", {}, "This computer's name", name),
+        join.error ? h("div", { class: "error", role: "alert" }, ic(AlertCircle), h("span", {}, join.error)) : null,
+        h(
+          "div",
+          { class: "row" },
+          h("button", { type: "button", class: "btn-ghost", onclick: () => ((join.chosen = null), (join.error = null), joinChanged()) }, ic(ChevronLeft), "Back"),
+          h("button", { class: "btn-primary btn-lg grow", type: "submit", disabled: join.busy }, join.busy ? "Joining…" : "Join", ic(LogIn)),
+        ),
+      ),
+    );
+  }
+
+  const groups = join.platforms.filter((p) => p.events.length || p.error);
+  const list: Node[] = [];
+  for (const p of groups) {
+    list.push(
+      h(
+        "div",
+        { class: "join-source" },
+        ic(p.local ? Wifi : Globe),
+        h("span", {}, p.local ? `On this network · ${p.name}` : `Online · ${p.name}`),
+      ),
+    );
+    if (p.error) list.push(h("p", { class: "small muted" }, `Could not list events: ${p.error}`));
+    for (const ev of p.events) {
+      list.push(
+        h(
+          "button",
+          { class: "join-event", "data-testid": "join-event", onclick: () => ((join.chosen = { platform: p, event: ev }), (join.pin = ""), (join.error = null), joinChanged()) },
+          h("span", { class: "stack-xs" }, h("strong", {}, ev.title), h("span", { class: "small muted" }, `${fmtJoinDate(ev.startsAt)}${ev.venue ? ` · ${ev.venue}` : ""}`)),
+          ic(ChevronRight),
+        ),
+      );
+    }
+  }
+  const none = join.searched && !join.searching && !join.platforms.some((p) => p.events.length);
+  const typed = h("input", { type: "text", placeholder: "e.g. 192.168.1.10:3000", "aria-label": "Platform address", value: join.typedUrl }) as HTMLInputElement;
+  typed.addEventListener("input", () => (join.typedUrl = typed.value));
+  return h(
+    "div",
+    { class: "pair join" },
+    h(
+      "div",
+      { class: "card stack-lg", style: "padding:28px", "data-testid": "join-view" },
+      head,
+      h(
+        "div",
+        { class: "spread" },
+        h("span", { class: "small strong text-2" }, join.searching ? "Looking for events…" : "Events open for joining"),
+        h("button", { class: "btn-sm", disabled: join.searching, onclick: () => void discover() }, join.searching ? h("span", { class: "spinner" }) : ic(RefreshCw), "Refresh"),
+      ),
+      join.searching && !list.length ? h("div", { class: "join-searching" }, ic(Radar), h("span", { class: "muted" }, "Searching the local network…")) : null,
+      ...list,
+      none
+        ? h(
+            "div",
+            { class: "empty" },
+            ic(CalendarX),
+            h("strong", {}, "No events are open for joining"),
+            h("span", {}, "Ask an administrator to open joining in the event's Presentation tab on the platform, then tap Refresh."),
+          )
+        : null,
+      join.error ? h("div", { class: "error", role: "alert" }, ic(AlertCircle), h("span", {}, join.error)) : null,
+      join.showTyped
+        ? h(
+            "form",
+            { class: "row", onsubmit: (e: Event) => (e.preventDefault(), void discover()) },
+            h("label", { class: "grow" }, "Platform address", typed),
+            h("button", { class: "btn-sm", type: "submit" }, "Look up"),
+          )
+        : h("button", { class: "btn-link small", onclick: () => ((join.showTyped = true), joinChanged()) }, "Not listed? Enter the platform address"),
+      already ? h("button", { class: "btn-ghost", onclick: () => ((join.open = false), joinChanged()) }, ic(X), "Cancel") : null,
+    ),
+  );
+}
+
+/** System → This computer: the joined event and platform; join another event. */
+function joinCard(s: ReceiverState) {
+  const r = s.receiver;
+  return card(
+    { "data-testid": "join-card" },
+    cardHead(Monitor, "This computer", h("button", { class: "btn-sm", onclick: () => ((join.open = true), (join.searched = false), (join.chosen = null), joinChanged()) }, ic(LogIn), r.platformConfigured ? "Join another event" : "Join an event")),
+    r.joinedEvent ? h("strong", {}, r.joinedEvent.title) : h("strong", {}, r.platformConfigured ? "Connected to the platform" : "Not in an event"),
+    h(
+      "span",
+      { class: "small muted" },
+      r.platformConfigured ? `${r.deviceName ? `“${r.deviceName}” on ` : ""}${r.platformUrl ?? "the platform"}` : "Join an event to download its files and present them.",
     ),
   );
 }
@@ -730,8 +936,8 @@ function programCard(s: ReceiverState) {
         "div",
         { class: "empty" },
         ic(CalendarX),
-        h("strong", {}, "No events on this computer yet"),
-        h("span", {}, "Assign this presentation computer to an event on the platform. It syncs automatically when online."),
+        h("strong", {}, s.receiver.platformConfigured ? "No events on this computer yet" : "The presentation computer hasn't joined an event yet"),
+        h("span", {}, s.receiver.platformConfigured ? "The event's files download automatically when online." : "Join an event from the desktop app on the presentation computer."),
       ),
     );
   }
@@ -1013,6 +1219,7 @@ function systemView(s: ReceiverState) {
   return h(
     "div",
     { class: "stack" },
+    operator ? joinCard(s) : null,
     operatorCard(),
     screensCard(s),
     syncCard(s),
@@ -1060,6 +1267,13 @@ function render() {
     app.replaceChildren(h("div", { class: "pair" }, h("div", { class: "row muted" }, h("span", { class: "spinner" }), "Connecting to the presentation computer…")));
     return;
   }
+  if (joinViewActive()) {
+    // Redrawn only when the join view's own state changes (not on every state broadcast).
+    if (join.dirty || !app.querySelector(".join")) app.replaceChildren(joinView());
+    join.dirty = false;
+    return;
+  }
+  join.dirty = true;
   if (dragging) return;
   // Preserve focus/typing in inputs across re-renders.
   const active = document.activeElement;

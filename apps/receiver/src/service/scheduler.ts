@@ -53,7 +53,7 @@ export class Scheduler {
   constructor(
     private readonly state: ReceiverState,
     private readonly store: LocalStore,
-    private readonly client: PlatformClient | null,
+    private client: PlatformClient | null,
     private readonly changed: () => void,
     private readonly opts: { syncIntervalMs: number; heartbeatMs: number; controlUrls: () => string[]; paired?: () => ControllerInfo[] },
   ) {}
@@ -65,6 +65,13 @@ export class Scheduler {
     void this.syncAll();
     this.timers.push(setInterval(() => void this.syncAll(), this.opts.syncIntervalMs));
     this.timers.push(setInterval(() => void this.heartbeat(), this.opts.heartbeatMs));
+  }
+
+  /** Connects to another platform (joined from the desktop app) without restarting. */
+  async setClient(client: PlatformClient | null): Promise<void> {
+    this.stop();
+    this.client = client;
+    await this.start();
   }
 
   stop(): void {

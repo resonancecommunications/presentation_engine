@@ -156,6 +156,10 @@ export interface ReceiverState {
     deviceName: string | null;
     /** Connected to a platform (false = offline-only, local files). */
     platformConfigured: boolean;
+    /** The platform this computer is connected to (joined from the desktop app or configured). */
+    platformUrl?: string | null;
+    /** The event this computer joined from the desktop app (one at a time). */
+    joinedEvent?: { id: string; title: string } | null;
     /** Platform reachable at the last attempt. */
     platformOnline: boolean;
     lastSyncAt: string | null;

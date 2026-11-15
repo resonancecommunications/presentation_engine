@@ -11,11 +11,24 @@ import { PairingStore } from "./pairing.ts";
 import { RelayClient } from "./relay.ts";
 import { Scheduler } from "./scheduler.ts";
 import { createReceiverServer } from "./server.ts";
+import { computerName, discoverJoinable } from "./discovery.ts";
+import { joinEvent } from "../platformClient.ts";
+import { readConfigFile, saveConfig, type ReceiverConfig } from "../config.ts";
+import { DEFAULT_PLATFORM_URL } from "../defaults.ts";
 
 export interface ReceiverOptions {
   dataDir: string;
   /** Omit to run offline-only (no sync / heartbeat). */
-  platform?: { url: string; token: string; deviceName?: string | null };
+  platform?: { url: string; token: string; deviceName?: string | null; joinedEvent?: { id: string; title: string } | null };
+  /**
+   * Where joining an event from the desktop app saves the platform address and
+   * device token (the receiver config file). Omit to keep joins in memory only.
+   */
+  configFile?: string;
+  /** Built-in online platform address offered when joining (default: DEFAULT_PLATFORM_URL). */
+  defaultPlatformUrl?: string;
+  /** Local-network discovery (tests replace it). */
+  browsePlatforms?: () => Promise<{ url: string; name: string }[]>;
   host?: string;
   port?: number;
   /** Directory with the built web apps. Built from source when `buildWeb` is true. */
@@ -37,6 +50,8 @@ export interface ReceiverHandle {
   hub: Hub;
   scheduler: Scheduler;
   setScreens(screens: ScreenInfo[] | null): void;
+  /** Connects to a platform at runtime (after joining an event); no restart needed. */
+  connectPlatform(p: { url: string; token: string; deviceName: string | null; joinedEvent: { id: string; title: string } | null }): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -61,6 +76,8 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
       version: RECEIVER_VERSION,
       deviceName: opts.platform?.deviceName ?? null,
       platformConfigured: !!opts.platform,
+      platformUrl: opts.platform?.url ?? null,
+      joinedEvent: opts.platform?.joinedEvent ?? null,
       platformOnline: false,
       lastSyncAt: null,
       syncing: false,
@@ -90,6 +107,11 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     verify: (eventId) => scheduler.verify(eventId),
     syncNow: () => scheduler.syncAll(),
     purge: (eventId) => scheduler.purgeEvent(eventId),
+    join: {
+      discover: (typed) => discoverJoinable({ builtIn: opts.defaultPlatformUrl ?? DEFAULT_PLATFORM_URL, current: state.receiver.platformUrl, typed, browse: opts.browsePlatforms }),
+      join: (req) => joinFromApp(req),
+      computerName,
+    },
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -107,17 +129,50 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
   });
   await scheduler.start();
   hub.onStateChange = () => scheduler.nudgeHeartbeat();
-  const relay = client
-    ? new RelayClient(client, hub, scheduler, pairing, (online, recovered) => {
-        if (state.receiver.platformOnline !== online) {
-          state.receiver.platformOnline = online;
-          hub.changed();
-        }
-        // Back online after an outage: catch up now instead of at the next periodic sync.
-        if (recovered) void scheduler.syncAll();
-      })
-    : null;
-  if (opts.relay ?? true) relay?.start();
+  const makeRelay = (c: PlatformClient | null) =>
+    c
+      ? new RelayClient(c, hub, scheduler, pairing, (online, recovered) => {
+          if (state.receiver.platformOnline !== online) {
+            state.receiver.platformOnline = online;
+            hub.changed();
+          }
+          // Back online after an outage: catch up now instead of at the next periodic sync.
+          if (recovered) void scheduler.syncAll();
+        })
+      : null;
+  let relay = makeRelay(client);
+  const relayEnabled = opts.relay ?? true;
+  if (relayEnabled) relay?.start();
+
+  async function connectPlatform(p: { url: string; token: string; deviceName: string | null; joinedEvent: { id: string; title: string } | null }) {
+    await relay?.stop();
+    const c = new PlatformClient(p.url, p.token);
+    current = { url: p.url, token: p.token };
+    Object.assign(state.receiver, { platformConfigured: true, platformUrl: p.url, deviceName: p.deviceName, joinedEvent: p.joinedEvent, platformOnline: false, syncError: null });
+    hub.changed();
+    relay = makeRelay(c);
+    if (relayEnabled) relay?.start();
+    await scheduler.setClient(c);
+  }
+
+  /** Desktop app: join an event with its PIN, save the link, connect. */
+  async function joinFromApp(req: { platformUrl: string; eventId: string; pin: string; computerName: string }) {
+    const saved = opts.configFile ? await readConfigFile(opts.configFile).catch(() => ({}) as Partial<ReceiverConfig>) : {};
+    const sameUrl = (a?: string | null, b?: string) => !!a && !!b && a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+    // Rejoining the same platform keeps this computer's device (and its history).
+    const knownToken = sameUrl(saved.platformUrl, req.platformUrl) ? saved.deviceToken : sameUrl(current?.url, req.platformUrl) ? current?.token : undefined;
+    const result = await joinEvent(req.platformUrl, { eventId: req.eventId, pin: req.pin, computerName: req.computerName, ...(knownToken ? { deviceToken: knownToken } : {}) });
+    const token = result.token ?? knownToken;
+    if (!token) throw new Error("The platform did not return a device token");
+    const joinedEvent = { id: result.event.id, title: result.event.title };
+    if (opts.configFile) {
+      await saveConfig({ platformUrl: req.platformUrl, deviceToken: token, dataDir: opts.dataDir, joinedEvent }, opts.configFile);
+    }
+    await connectPlatform({ url: req.platformUrl, token, deviceName: result.device.name, joinedEvent });
+    return result;
+  }
+  /** The platform connection in use (to reuse this computer's device when rejoining). */
+  let current: { url: string; token: string } | null = opts.platform ? { url: opts.platform.url, token: opts.platform.token } : null;
 
   return {
     port,
@@ -132,6 +187,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
       // Presentation screens, in order: each gets its own display window.
       hub.setKnownScreens(screens ? screens.filter((s) => s.presentation).map(({ id, label, width, height }) => ({ id, label, width, height })) : null);
     },
+    connectPlatform,
     async close() {
       await relay?.stop();
       scheduler.stop();

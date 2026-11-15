@@ -73,6 +73,15 @@ export const events = pgTable(
     completedAt: ts("completed_at"),
     /** When the current status was set (the coordinator's action time; offline ops may be older than now). */
     statusChangedAt: ts("status_changed_at"),
+    /**
+     * Presentation computers join the event from the desktop app with this
+     * 6-digit PIN (admin only). Null = joining closed. Stored readable: the
+     * administrator reads it out to the technician.
+     */
+    joinPin: text("join_pin"),
+    joinOpenedAt: ts("join_opened_at"),
+    /** Wrong PINs since joining was opened; joining closes after too many. */
+    joinFailures: integer("join_failures").notNull().default(0),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     /** Optimistic concurrency / sync version. Incremented on every change. */
     version: integer("version").notNull().default(1),

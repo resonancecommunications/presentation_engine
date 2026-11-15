@@ -12,6 +12,8 @@ import { resolveLocalFile, sendFile } from "./localFiles.ts";
 import { isLoopback } from "./net.ts";
 import { contentTypeFor, injectHelper } from "./webPackages.ts";
 import type { VerifyResult } from "../sync.ts";
+import type { DiscoveredPlatform } from "./discovery.ts";
+import type { JoinResult } from "@resonance/shared";
 
 /**
  * Receiver HTTP server (venue LAN):
@@ -24,6 +26,8 @@ import type { VerifyResult } from "../sync.ts";
  *   GET  /api/events/:id     local event (items + files + local status), controller token
  *   POST /api/events/:id/verify  full local readiness verification (hashes files), controller token
  *   POST /api/sync           sync all assigned events now ("Sync now"), controller token
+ *   GET  /api/join/discover  events open for joining (local network + built-in platform), operator console only
+ *   POST /api/join           join an event with its PIN and connect, operator console only
  *   GET  /files/:event/:file verified local file, this computer only (the viewer)
  *   GET  /web/:event/:file/… extracted ZIP web package, this computer only
  *   WS   /ws                 control channel
@@ -43,6 +47,12 @@ const CHUNK = /^chunks\/[A-Za-z0-9_-]+\.js$/;
 const FONT = /^fonts\/[A-Za-z0-9_-]+\.woff2$/;
 const UUID = /^[0-9a-f-]{36}$/i;
 const pairSchema = z.object({ pin: z.string().regex(/^\d{6}$/), name: z.string().max(80).optional() });
+const joinSchema = z.object({
+  platformUrl: z.url().max(300),
+  eventId: z.uuid(),
+  pin: z.string().trim().regex(/^\d{6}$/),
+  computerName: z.string().trim().min(1).max(120),
+});
 const screenPatchSchema = z.object({ label: z.string().max(60).optional(), fit: z.enum(SCREEN_FITS).optional() });
 
 export function createReceiverServer(opts: {
@@ -57,6 +67,12 @@ export function createReceiverServer(opts: {
   syncNow: () => Promise<void>;
   /** Deletes a completed event's local copy (operator console only). */
   purge: (eventId: string) => Promise<void>;
+  /** Joining an event from the desktop app (operator console only). */
+  join?: {
+    discover: (typed: string | null) => Promise<DiscoveredPlatform[]>;
+    join: (req: { platformUrl: string; eventId: string; pin: string; computerName: string }) => Promise<JoinResult>;
+    computerName: () => string;
+  };
 }): Server {
   const { hub, store, pairing, webDir } = opts;
   const limiter = new AttemptLimiter(5, 60_000);
@@ -149,6 +165,28 @@ export function createReceiverServer(opts: {
           // New PIN: an old photo of the QR code or PIN stops working; paired tablets stay paired.
           if (req.method === "POST") await pairing.regeneratePin();
           return json(res, 200, await operatorInfo());
+        }
+        // Joining an event: from the desktop app on this computer only, never from a tablet.
+        if (opts.join && (p === "/api/join" || p.startsWith("/api/join/"))) {
+          if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { error: "Events can only be joined from the desktop app on the presentation computer" });
+          const join = opts.join;
+          if (req.method === "GET" && p === "/api/join/discover") {
+            const typed = url.searchParams.get("url");
+            return json(res, 200, { computerName: join.computerName(), platforms: await join.discover(typed && /^https?:\/\//.test(typed) ? typed : typed ? `http://${typed}` : null) });
+          }
+          if (req.method === "POST" && p === "/api/join") {
+            const body = joinSchema.safeParse(await readBody(req).catch(() => null));
+            if (!body.success) return json(res, 400, { error: "Enter the 6-digit PIN" });
+            try {
+              const r = await join.join(body.data);
+              return json(res, 200, { device: r.device, event: r.event });
+            } catch (err) {
+              const status = (err as { status?: number }).status;
+              return json(res, status && status >= 400 && status < 500 ? status : 502, {
+                error: status ? (err as Error).message : "The platform could not be reached. Check the network and try again.",
+              });
+            }
+          }
         }
         // Deleting an event's files: from the desktop app on this computer only, never from a tablet.
         const pm = /^\/api\/events\/([^/]+)\/purge$/.exec(p);

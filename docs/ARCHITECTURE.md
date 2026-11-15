@@ -470,3 +470,29 @@ with a notice. Unpairing needs the computer online; offline,
 token is re-issued at each start (only the latest is kept) and is not listed
 for unpairing.
 
+### ADR-30 Joining an event from the desktop app (event PIN, local-network discovery)
+
+Presentation computers no longer need a token typed in a terminal.
+
+- **Opening joining:** an administrator opens joining for an event, which
+  creates a 6-digit PIN (`events.join_pin`). It is stored readable because the
+  administrator reads it out. Only administrators get the PIN from the API.
+- **Discovery:** the platform announces itself on the local network with mDNS
+  (`_rcs-platform._tcp`, `bonjour-service`, from `instrumentation.ts`). The
+  desktop app browses for it, and also asks the built-in online address and any
+  address typed in.
+- **Joining:** each platform found answers `GET /api/join/events` (title, date,
+  venue; nothing else) for events open for joining. `POST /api/join` with the
+  right PIN creates the computer's device, or reuses it when the app sends its
+  existing token. It assigns the device to that event only and removes it from
+  others (one event at a time, a decision). The token goes back to the
+  receiver once and is saved in its config. The receiver connects without
+  restarting: the scheduler gets a new client and a new relay starts.
+- **Where:** the join endpoints on the receiver are loopback-only (operator
+  console), so a tablet cannot move the computer to another event.
+- **Guessing the PIN:** 5 tries per minute per address and event. Joining
+  closes after 20 wrong PINs until the administrator makes a new PIN. It also
+  closes automatically 12 hours after the event ends and when the event is
+  completed.
+- **Exposure:** the public list shows titles only while joining is open.
+- **Kept:** manual registration plus `configure` stays for headless setups.

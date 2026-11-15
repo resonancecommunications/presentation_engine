@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { ExternalLink, Monitor, MonitorCog, Settings2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, RefreshCw, Settings2 } from "lucide-react";
+import { useMe } from "@/components/AppShell";
+import { confirmDialog } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDateTime } from "@/lib/format";
 import type { DeviceRow, EventDeviceRow, FileRow } from "@/lib/types";
@@ -56,11 +58,13 @@ export function PresentationPanel({
 
   return (
     <div className="stack-lg">
+      <JoinCard eventId={eventId} readOnly={readOnly} onError={onError} />
+
       {assigned.length === 0 && !editing && (
         <div className="card empty">
           <Monitor />
           <strong>No presentation computer assigned</strong>
-          <span>Assign one so it downloads the event files and can be controlled from the tablet.</span>
+          <span>Open joining above and give the PIN to the technician: the computer joins from the desktop app. Or assign a registered computer below.</span>
         </div>
       )}
 
@@ -169,6 +173,108 @@ function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eve
         </div>
       ) : (
         <span className="muted small">Live control becomes available here when the presentation computer is running and online.</span>
+      )}
+    </div>
+  );
+}
+
+interface JoinStatus {
+  open: boolean;
+  pin?: string | null;
+  openedAt: string | null;
+  closedReason?: "ended" | "completed" | "too_many_attempts" | null;
+}
+
+/**
+ * Joining from the desktop app: an administrator opens joining and reads the
+ * PIN out to the technician, who picks this event in the app and enters it.
+ * Coordinators see whether joining is open, never the PIN.
+ */
+function JoinCard({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
+  const me = useMe();
+  const admin = me?.role === "admin";
+  const [join, setJoin] = useState<JoinStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setJoin((await api<{ join: JoinStatus }>(`/api/events/${eventId}/join`)).join);
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }, [eventId, onError]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function act(method: "POST" | "DELETE", body?: unknown) {
+    setBusy(true);
+    try {
+      setJoin((await api<{ join: JoinStatus }>(`/api/events/${eventId}/join`, { method, ...(body ? { body } : {}) })).join);
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!join) return null;
+  const reason =
+    join.closedReason === "too_many_attempts"
+      ? "Joining closed after too many wrong PINs. Make a new PIN to reopen it."
+      : join.closedReason === "completed"
+        ? "The event is complete: computers can no longer join."
+        : join.closedReason === "ended"
+          ? "The event has ended: computers can no longer join."
+          : null;
+
+  return (
+    <div className="card stack" data-testid="join-card">
+      <div className="card-head">
+        <h3>
+          <LogIn className="card-title-icon" /> Join from the desktop app
+        </h3>
+        <span className={`badge ${join.open ? "badge-ok" : "no-dot"}`}>{join.open ? "Open" : "Closed"}</span>
+      </div>
+      {join.open && admin && join.pin ? (
+        <>
+          <p className="muted small">In the Resonance desktop app on the presentation computer, choose this event and enter this PIN. Computers on the same network find the event automatically.</p>
+          <div className="join-pin" data-testid="join-pin" aria-label={`Event PIN ${join.pin.split("").join(" ")}`}>
+            {join.pin}
+          </div>
+          {!readOnly && (
+            <div className="row">
+              <button
+                className="btn-sm"
+                disabled={busy}
+                onClick={async () => {
+                  if (await confirmDialog({ title: "Make a new PIN?", message: "The current PIN stops working. Computers that already joined stay in the event.", confirmLabel: "New PIN" })) void act("POST", { renew: true });
+                }}
+              >
+                <RefreshCw />
+                New PIN
+              </button>
+              <button className="btn-sm btn-ghost" disabled={busy} onClick={() => void act("DELETE")}>
+                Close joining
+              </button>
+            </div>
+          )}
+        </>
+      ) : join.open ? (
+        <p className="muted small">
+          <KeyRound size={14} style={{ verticalAlign: "-2px" }} /> Presentation computers can join this event from the desktop app. Ask an administrator for the PIN.
+        </p>
+      ) : (
+        <>
+          <p className="muted small">{reason ?? (admin ? "Open joining to give a presentation computer a PIN. It closes automatically after the event." : "An administrator can open joining so a presentation computer joins from the desktop app.")}</p>
+          {admin && !readOnly && join.closedReason !== "completed" && join.closedReason !== "ended" && (
+            <div>
+              <button className="btn-primary btn-sm" disabled={busy} onClick={() => void act("POST", join.closedReason === "too_many_attempts" ? { renew: true } : undefined)}>
+                <KeyRound />
+                {join.closedReason === "too_many_attempts" ? "Make a new PIN" : "Open joining"}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </div>
   );

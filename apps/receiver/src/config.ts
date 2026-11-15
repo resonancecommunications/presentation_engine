@@ -13,6 +13,8 @@ const configSchema = z.object({
   deviceToken: z.string().startsWith("rdev_"),
   /** Root of local event storage; Events/<eventId>/ lives under it. */
   dataDir: z.string().min(1),
+  /** Event joined from the desktop app (shown in the operator console). */
+  joinedEvent: z.object({ id: z.string(), title: z.string() }).nullable().optional(),
 });
 export type ReceiverConfig = z.infer<typeof configSchema>;
 
@@ -20,7 +22,7 @@ export const defaultConfigPath = () =>
   process.env.RESONANCE_CONFIG ?? path.join(os.homedir(), ".resonance", "receiver.json");
 export const defaultDataDir = () => path.join(os.homedir(), "Resonance");
 
-async function readConfigFile(file: string): Promise<Partial<ReceiverConfig>> {
+export async function readConfigFile(file: string): Promise<Partial<ReceiverConfig>> {
   try {
     return JSON.parse(await readFile(file, "utf8"));
   } catch (err) {
@@ -40,12 +42,13 @@ export async function loadConfig(file = defaultConfigPath()): Promise<ReceiverCo
     platformUrl: process.env.RESONANCE_PLATFORM_URL ?? fromFile.platformUrl,
     deviceToken: process.env.RESONANCE_DEVICE_TOKEN ?? fromFile.deviceToken,
     dataDir: process.env.RESONANCE_DATA_DIR ?? fromFile.dataDir ?? defaultDataDir(),
+    joinedEvent: fromFile.joinedEvent ?? null,
   };
   const parsed = configSchema.safeParse(merged);
   if (!parsed.success) {
     throw new Error(
       `Receiver is not configured (${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}). ` +
-        `Run: resonance-receiver configure --url <platform-url> --token <device-token>`,
+        `Join an event from the desktop app, or run: resonance-receiver configure --url <platform-url> --token <device-token>`,
     );
   }
   return parsed.data;

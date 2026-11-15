@@ -164,6 +164,20 @@ button.status-chip:hover:not(:disabled) { background: var(--surface-3); }
 .pin-input { font-family: var(--font-display); font-size: 2rem; letter-spacing: .4em; text-align: center; font-weight: 600; min-height: 64px; font-variant-numeric: tabular-nums; }
 .pin { font-family: var(--font-display); font-size: 2.2rem; letter-spacing: .25em; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent-text); }
 
+/* join an event (operator console) */
+.join > .card { width: 100%; max-width: 520px; }
+.join form.card { max-width: 440px; }
+.join-source { display: flex; align-items: center; gap: 8px; font-size: var(--text-sm); font-weight: 600; color: var(--text-2); margin-top: 4px; }
+.join-source svg { width: 16px; height: 16px; color: var(--accent-text); }
+.join-event { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 14px 16px; min-height: var(--tap); border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
+.join-event:hover { border-color: var(--accent); background: var(--surface-2); }
+.join-event > svg { color: var(--muted); flex: 0 0 auto; }
+.join-event .stack-xs, .join-chosen { display: flex; flex-direction: column; gap: 2px; }
+.join-chosen { padding: 12px 14px; border-radius: var(--r); background: var(--surface-2); }
+.join-searching { display: flex; align-items: center; gap: 10px; padding: 18px 4px; }
+.join-searching svg { color: var(--accent-text); animation: spin 2.4s linear infinite; }
+.btn-link { background: none; border: 0; padding: 0; min-height: 0; color: var(--accent-text); text-decoration: underline; justify-content: flex-start; cursor: pointer; }
+
 .check-line { display: flex; gap: 10px; align-items: center; font-size: var(--text-sm); }
 
 /* several screens */

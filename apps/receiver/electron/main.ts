@@ -16,7 +16,7 @@
 import { app, BrowserWindow, Menu, powerSaveBlocker, screen, shell, type Display, type MenuItemConstructorOptions } from "electron";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { loadConfig, loadDataDir } from "../src/config.ts";
+import { defaultConfigPath, loadConfig, loadDataDir } from "../src/config.ts";
 import { PlatformClient } from "../src/platformClient.ts";
 import { startReceiver, type ReceiverHandle } from "../src/service/index.ts";
 import { installWebView } from "./webView.ts";
@@ -50,18 +50,19 @@ if (!app.requestSingleInstanceLock()) {
 
 async function main() {
   let dataDir: string;
-  let platform: { url: string; token: string; deviceName: string | null } | undefined;
+  let platform: { url: string; token: string; deviceName: string | null; joinedEvent?: { id: string; title: string } | null } | undefined;
   try {
     const config = await loadConfig();
     dataDir = config.dataDir;
     const me = await new PlatformClient(config.platformUrl, config.deviceToken).whoAmI().catch(() => null);
-    platform = { url: config.platformUrl, token: config.deviceToken, deviceName: me?.device.name ?? null };
+    platform = { url: config.platformUrl, token: config.deviceToken, deviceName: me?.device.name ?? null, joinedEvent: config.joinedEvent ?? null };
   } catch {
-    dataDir = await loadDataDir(); // not configured: offline, local files only
+    dataDir = await loadDataDir(); // not joined yet: local files only until an event is joined
   }
 
   const webDir = path.join(app.getAppPath(), "dist", "web");
-  receiver = await startReceiver({ dataDir, platform, port: PORT, webDir, buildWeb: false });
+  // Not joined yet: the operator console shows "Join an event" (saved to the config file).
+  receiver = await startReceiver({ dataDir, platform, port: PORT, webDir, buildWeb: false, configFile: defaultConfigPath() });
   console.log(`[receiver] running on ${receiver.localUrl}; PIN ${receiver.pairing.pin}`);
 
   powerSaveBlocker.start("prevent-display-sleep");

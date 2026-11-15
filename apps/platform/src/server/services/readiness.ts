@@ -55,7 +55,7 @@ export async function computeReadiness(db: Db, eventId: string): Promise<Readine
   // ---- presentation computers
   const active = devices.filter((d) => !d.revokedAt);
   if (active.length === 0) {
-    add("error", "devices:none", "No presentation computer assigned", "Assign one in the Presentation tab.");
+    add("error", "devices:none", "No presentation computer assigned", "Open joining in the Presentation tab and join from the desktop app, or assign one there.");
   }
   const relay = getRelay();
   for (const d of active) {
@@ -64,7 +64,7 @@ export async function computeReadiness(db: Db, eventId: string): Promise<Readine
     const dev = { deviceId: d.id };
 
     if (d.online) add("ok", `online:${d.id}`, `${name} is connected`, d.lastSeenAt ? `Last seen ${d.lastSeenAt.toISOString()}` : null, dev);
-    else add("error", `online:${d.id}`, `${name} is not connected`, d.lastSeenAt ? `Last seen ${d.lastSeenAt.toISOString()}. Start the Resonance Receiver and check its network.` : "It has never connected. Configure and start the Resonance Receiver.", dev);
+    else add("error", `online:${d.id}`, `${name} is not connected`, d.lastSeenAt ? `Last seen ${d.lastSeenAt.toISOString()}. Start the Resonance Receiver and check its network.` : "It has never connected. Start the Resonance desktop app on it and check its network.", dev);
 
     // Storage
     const st = status.storage;

@@ -1,0 +1,152 @@
+import { mkdtempSync, readFileSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startReceiver, type ReceiverHandle } from "../src/service/index.ts";
+import { lanAddresses } from "../src/service/net.ts";
+import { discoverJoinable } from "../src/service/discovery.ts";
+
+const EVENT = { id: "7d0e2a52-1f6e-4c39-9a51-5d3c0f0b8a11", title: "Annual Gala", startsAt: "2026-12-01T09:00:00.000Z", venue: "Hall A" };
+const PIN = "482913";
+
+/** Stand-in for a platform: join endpoints plus the device API a joined receiver calls. */
+class FakePlatform {
+  server!: http.Server;
+  url = "";
+  joins: Record<string, unknown>[] = [];
+  heartbeatTokens: string[] = [];
+  eventListTokens: string[] = [];
+  devices = 0;
+
+  async start() {
+    this.server = http.createServer((req, res) => void this.handle(req, res));
+    await new Promise<void>((r) => this.server.listen(0, "127.0.0.1", r));
+    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+  }
+  stop() {
+    this.server.closeAllConnections();
+    return new Promise<void>((r) => this.server.close(() => r()));
+  }
+  private async handle(req: http.IncomingMessage, res: http.ServerResponse) {
+    let raw = "";
+    for await (const c of req) raw += c;
+    const json = (status: number, d: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(d));
+    const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+    switch (new URL(req.url!, this.url).pathname) {
+      case "/api/join/events":
+        return json(200, { name: "Office platform", events: [EVENT] });
+      case "/api/join": {
+        const body = JSON.parse(raw);
+        this.joins.push(body);
+        if (body.pin !== PIN) return json(401, { error: { code: "wrong_pin", message: "Wrong PIN" } });
+        // Rejoining with a known token keeps the device (no new token).
+        if (body.deviceToken) return json(200, { device: { id: "d1", name: "Stage MacBook" }, token: null, event: EVENT });
+        this.devices++;
+        return json(200, { device: { id: "d1", name: body.computerName }, token: "rdev_joined-token", event: EVENT });
+      }
+      case "/api/devices/me/events":
+        this.eventListTokens.push(token);
+        return json(200, { events: [] });
+      case "/api/devices/heartbeat":
+        this.heartbeatTokens.push(token);
+        return json(200, { ok: true });
+      case "/api/devices/relay":
+        await new Promise((r) => setTimeout(r, 200));
+        return json(200, { messages: [] });
+      default:
+        return json(404, {});
+    }
+  }
+}
+
+async function until<T>(fn: () => T | undefined | false, timeoutMs = 8000): Promise<T> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const v = fn();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error("condition not met");
+}
+
+let platform: FakePlatform;
+let r: ReceiverHandle;
+let configFile: string;
+let op: string;
+
+beforeEach(async () => {
+  platform = new FakePlatform();
+  await platform.start();
+  const dir = mkdtempSync(path.join(tmpdir(), "resonance-join-"));
+  configFile = path.join(dir, "receiver.json");
+  r = await startReceiver({
+    dataDir: path.join(dir, "data"),
+    host: "0.0.0.0",
+    port: 0,
+    buildWeb: false,
+    configFile,
+    heartbeatMs: 60_000,
+    browsePlatforms: async () => [{ url: platform.url, name: "Office platform" }],
+  });
+  op = await r.pairing.issueOperator();
+});
+
+afterEach(async () => {
+  await r.close();
+  await platform.stop();
+});
+
+const local = (p: string, init: RequestInit = {}) =>
+  fetch(`${r.localUrl}${p}`, { ...init, headers: { authorization: `Bearer ${op}`, "content-type": "application/json", ...(init.headers ?? {}) } });
+
+describe("joining an event from the desktop app", () => {
+  it("lists events found on the local network, then joins with the PIN and connects without a restart", async () => {
+    expect(r.state.receiver.platformConfigured).toBe(false);
+    const found = (await (await local("/api/join/discover")).json()) as { computerName: string; platforms: { url: string; local: boolean; events: { title: string }[] }[] };
+    expect(found.computerName).toBeTruthy();
+    expect(found.platforms).toEqual([{ url: platform.url, name: "Office platform", local: true, events: [EVENT] }]);
+
+    const wrong = await local("/api/join", { method: "POST", body: JSON.stringify({ platformUrl: platform.url, eventId: EVENT.id, pin: "000000", computerName: "Stage MacBook" }) });
+    expect(wrong.status).toBe(401);
+    expect(((await wrong.json()) as { error: string }).error).toMatch(/Wrong PIN/);
+    expect(r.state.receiver.platformConfigured).toBe(false);
+
+    const ok = await local("/api/join", { method: "POST", body: JSON.stringify({ platformUrl: platform.url, eventId: EVENT.id, pin: PIN, computerName: "Stage MacBook" }) });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ device: { id: "d1", name: "Stage MacBook" }, event: EVENT }); // the token stays on the computer
+    expect(r.state.receiver).toMatchObject({ platformConfigured: true, platformUrl: platform.url, deviceName: "Stage MacBook", joinedEvent: { id: EVENT.id, title: EVENT.title } });
+
+    // connected right away: it syncs and sends heartbeats with the new token
+    await until(() => platform.eventListTokens.includes("rdev_joined-token") && platform.heartbeatTokens.includes("rdev_joined-token"));
+
+    // saved for the next launch (token file readable only by this user)
+    const saved = JSON.parse(readFileSync(configFile, "utf8"));
+    expect(saved).toMatchObject({ platformUrl: platform.url, deviceToken: "rdev_joined-token", joinedEvent: { id: EVENT.id } });
+
+    // joining again (another event, same platform) reuses this computer's device
+    await local("/api/join", { method: "POST", body: JSON.stringify({ platformUrl: platform.url, eventId: EVENT.id, pin: PIN, computerName: "Stage MacBook" }) });
+    expect(platform.joins.at(-1)).toMatchObject({ deviceToken: "rdev_joined-token" });
+    expect(platform.devices).toBe(1);
+  });
+
+  it("is available only on the presentation computer, with the operator's token", async () => {
+    expect((await fetch(`${r.localUrl}/api/join/discover`)).status).toBe(401);
+    const tablet = (await r.pairing.pair(r.pairing.pin, "Tablet"))!;
+    const lan = lanAddresses()[0];
+    if (!lan) return; // no network interface in this environment
+    const remote = await fetch(`http://${lan}:${r.port}/api/join/discover`, { headers: { authorization: `Bearer ${tablet}` } });
+    expect(remote.status).toBe(403);
+  });
+
+  it("adds the built-in and typed platform addresses, and skips ones that do not answer", async () => {
+    const platforms = await discoverJoinable({
+      builtIn: "http://127.0.0.1:9/",
+      typed: platform.url + "/",
+      browse: async () => [],
+    });
+    expect(platforms.find((p) => p.url === platform.url)).toMatchObject({ local: false, name: "Office platform", events: [EVENT] });
+    expect(platforms.find((p) => p.url === "http://127.0.0.1:9")).toMatchObject({ events: [], error: expect.any(String) });
+  });
+});

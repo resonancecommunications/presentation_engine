@@ -11,6 +11,9 @@ import {
   type RelayMessage,
   type RelayResult,
   type SyncReport,
+  type JoinableEvent,
+  type JoinRequest,
+  type JoinResult,
 } from "@resonance/shared";
 
 /** HTTP client for the central platform, authenticated as a registered device. */
@@ -160,4 +163,36 @@ class TransformCounter extends Transform {
     this.onChunk(chunk.length);
     cb(null, chunk);
   }
+}
+
+const base = (u: string, p: string) => new URL(p, u.endsWith("/") ? u : u + "/").toString();
+
+async function errorOf(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as { error?: { message?: string } };
+    return data.error?.message ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Events a platform has open for joining (no token needed). */
+export async function listJoinableEvents(platformUrl: string): Promise<{ name: string; events: JoinableEvent[] }> {
+  const res = await fetch(base(platformUrl, "api/join/events"), { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new PlatformError(res.status, await errorOf(res, `The platform answered ${res.status}`));
+  const data = (await res.json()) as { name?: string; events?: JoinableEvent[] };
+  if (!Array.isArray(data.events)) throw new PlatformError(502, "Not a Resonance platform");
+  return { name: data.name ?? "Resonance platform", events: data.events };
+}
+
+/** Joins an event with its PIN; returns this computer's device (and a token when newly registered). */
+export async function joinEvent(platformUrl: string, req: JoinRequest): Promise<JoinResult> {
+  const res = await fetch(base(platformUrl, "api/join"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(req),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new PlatformError(res.status, await errorOf(res, `The platform answered ${res.status}`));
+  return (await res.json()) as JoinResult;
 }
