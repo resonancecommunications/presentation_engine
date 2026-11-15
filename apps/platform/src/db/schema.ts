@@ -272,6 +272,45 @@ export const syncOps = pgTable(
   (t) => [index("sync_ops_event_idx").on(t.eventId, t.occurredAt)],
 );
 
+/**
+ * The coordinator's written event report: one note per event day ("YYYY-MM-DD"
+ * in the venue's time zone) and one for the whole event (day = "").
+ */
+export const reportNotes = pgTable(
+  "report_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    day: text("day").notNull().default(""),
+    body: text("body").notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("report_notes_event_day_idx").on(t.eventId, t.day)],
+);
+
+/** Photos for the event report (per day, or for the whole event when day = ""). */
+export const reportPhotos = pgTable(
+  "report_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    day: text("day").notNull().default(""),
+    caption: text("caption"),
+    storageKey: text("storage_key").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("report_photos_event_idx").on(t.eventId, t.day, t.createdAt)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type ProgramItem = typeof programItems.$inferSelect;

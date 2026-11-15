@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { startReceiver } from "../../receiver/src/service/index.ts";
-import { makePdf, makePptx } from "../../receiver/tests/fixtures.ts";
+import { makePdf, makePng, makePptx } from "../../receiver/tests/fixtures.ts";
 
 const BASE = process.env.BASE ?? "http://localhost:3000";
 const EMAIL = process.env.EMAIL!;
@@ -226,6 +226,26 @@ try {
   await page.locator(".check-row.done").first().waitFor();
   await shot(page, "4-checklist");
   step("starter checklist added and an item ticked");
+
+  // ---- event report: notes, a photo, the printable PDF page
+  await page.getByRole("tab", { name: /Report/ }).click();
+  const day = page.getByTestId("report-day").first();
+  await day.getByLabel(/Notes for the day/).fill("Opening ran 10 minutes late; keynote on time.");
+  await day.getByRole("button", { name: "Save notes" }).click();
+  await day.getByText(/Last saved|Saved/).waitFor();
+  await day.locator('input[type="file"]').setInputFiles([{ name: "stage.png", mimeType: "image/png", buffer: makePng(320, 240, [1, 210, 178]) }]);
+  await day.getByTestId("report-photo").waitFor();
+  await day.getByLabel("Caption").fill("Main stage");
+  await day.getByLabel("Caption").press("Enter");
+  await shot(page, "5-report");
+  const [print] = await Promise.all([page.waitForEvent("popup"), page.getByRole("link", { name: "Download PDF" }).click()]);
+  await print.getByRole("heading", { name: title }).waitFor();
+  await print.getByText("Opening ran 10 minutes late; keynote on time.").waitFor();
+  await print.locator(".report-doc img").first().waitFor();
+  if (SHOTS) await print.pdf?.({ path: path.join(SHOTS, "5-report.pdf"), format: "A4" }).catch(() => {});
+  if (SHOTS) await print.screenshot({ path: path.join(SHOTS, "5-report-print.png"), fullPage: true });
+  await print.close();
+  step("report: day notes and a captioned photo saved; printable PDF page shows them");
 
   console.log("UI CHECK PASSED");
 } finally {

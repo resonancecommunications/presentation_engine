@@ -207,6 +207,13 @@ _Last updated: 2026-11-14 (session 6)_
   unless reopened. Tests: receiver purge rules, platform status endpoint, and an end-to-end run.
 - **Embedded database lock** (new): a second process can no longer open (and corrupt) the development
   database; it gets a clear message instead (ADR-26).
+- **Live control light mode** (new): Dark / Light / Auto per device.
+- **Timer in any corner** (new): the corner timer can sit in any of the four corners; sizes follow the
+  screen's shorter side.
+- **QR pairing** (new): the operator console shows a QR code that opens live control with the PIN filled
+  in; **New PIN** invalidates old photos of it.
+- **Event report** (new): Report tab with planned vs actual per day and for the whole event, notes and
+  photos, a prompt when a day or the event completes, and a printable PDF (ADR-27).
 
 ## Known issues / limitations
 

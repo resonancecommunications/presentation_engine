@@ -18,6 +18,7 @@ import {
   MapPin,
   MonitorPlay,
   Radio,
+  NotebookPen,
   Settings2,
   Trash2,
   UserRound,
@@ -44,6 +45,8 @@ import { PresentationPanel } from "@/components/workspace/PresentationPanel";
 import { LivePanel } from "@/components/workspace/LivePanel";
 import { ChecklistPanel } from "@/components/workspace/ChecklistPanel";
 import { ReadinessPanel } from "@/components/workspace/ReadinessPanel";
+import { ReportPanel } from "@/components/workspace/ReportPanel";
+import { buildReport } from "@/lib/report";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 import { RemarksEditor } from "@/components/RemarksEditor";
 import { confirmDialog } from "@/components/ui";
@@ -53,7 +56,7 @@ const POLL_MS = 10_000;
 /** Local clock tick for delay calculations. */
 const TICK_MS = 15_000;
 
-type Tab = "live" | "program" | "files" | "presentation" | "checklist" | "details" | "activity";
+type Tab = "live" | "program" | "files" | "presentation" | "checklist" | "report" | "details" | "activity";
 
 /** The transition that moves the event forward gets the primary button. */
 const FORWARD = ["draft>in_preparation", "in_preparation>ready", "ready>live", "live>completed", "completed>archived"];
@@ -81,6 +84,22 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
   const [now, setNow] = useState(() => Date.now());
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const clockOffset = useRef(0);
+  const promptKey = `resonance.reportPrompt.${id}`;
+  const [dismissedPrompt, setDismissed] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(promptKey);
+    } catch {
+      return null;
+    }
+  });
+  const setDismissedPrompt = (k: string) => {
+    setDismissed(k);
+    try {
+      localStorage.setItem(promptKey, k);
+    } catch {
+      /* private mode */
+    }
+  };
 
   useEffect(() => {
     api<{ devices: DeviceRow[] }>("/api/devices").then((r) => setDevices(r.devices)).catch(() => {});
@@ -174,6 +193,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
       icon: <CheckSquare />,
       count: ws.checklist.length ? `${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length}` : undefined,
     },
+    { id: "report", label: "Report", icon: <NotebookPen /> },
     { id: "details", label: "Details", icon: <Settings2 /> },
     { id: "activity", label: "Activity", icon: <Activity /> },
   ];
@@ -224,6 +244,8 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           <span>This event is archived and read-only. Restore it to make changes.</span>
         </div>
       )}
+
+      {activeTab === "live" && <ReportPrompt ws={ws} dismissed={dismissedPrompt} onOpen={() => setTab("report")} onDismiss={setDismissedPrompt} />}
 
       <LiveSummary ws={ws} timeline={timeline} />
 
@@ -293,6 +315,9 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
       {activeTab === "checklist" && (
         <ChecklistPanel eventId={event.id} items={ws.checklist} readOnly={readOnly} offline={offline} onError={setError} />
       )}
+      {activeTab === "report" && (
+        <ReportPanel event={event} items={items} checklist={ws.checklist} readOnly={readOnly} offline={offline} onError={setError} />
+      )}
       {activeTab === "details" && <DetailsTab event={event} readOnly={readOnly} offline={offline} onSaved={load} onError={setError} />}
       {activeTab === "activity" && (offline ? (
         <div className="card empty">
@@ -302,6 +327,33 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
       ) : (
         <ActivityTab eventId={event.id} />
       ))}
+    </div>
+  );
+}
+
+/** Nudges the coordinator to write the report when a day (or the whole event) is complete. */
+function ReportPrompt({ ws, dismissed, onOpen, onDismiss }: { ws: Workspace; dismissed: string | null; onOpen: () => void; onDismiss: (key: string) => void }) {
+  const { days } = buildReport(ws.items, ws.checklist);
+  const final = ws.event.status === "completed" || ws.event.status === "archived";
+  const lastDone = [...days].reverse().find((d) => d.complete);
+  if (!final && (!lastDone || days.length === 0)) return null;
+  const key = final ? "final" : `day-${lastDone!.key}`;
+  if (dismissed === key) return null;
+  const text = final
+    ? "The event is complete: the final report is ready to review and download as a PDF."
+    : days.length > 1
+      ? `Day ${lastDone!.number} is complete. Add notes and photos for the day while they are fresh.`
+      : "The program is complete. Add notes and photos to the report while they are fresh.";
+  return (
+    <div className="alert alert-info" data-testid="report-prompt">
+      <NotebookPen />
+      <span className="alert-body">{text}</span>
+      <button className="btn-sm" onClick={onOpen}>
+        Open report
+      </button>
+      <button className="btn-sm btn-ghost btn-icon" aria-label="Dismiss" onClick={() => onDismiss(key)}>
+        <X />
+      </button>
     </div>
   );
 }
@@ -531,6 +583,9 @@ const ACTION_LABELS: Record<string, string> = {
   "checklist.removed": "Checklist item removed",
   "readiness.verify_requested": "File verification requested",
   "presentation.command": "Presentation",
+  "report.note_saved": "Report notes saved",
+  "report.photo_added": "Report photo added",
+  "report.photo_removed": "Report photo removed",
 };
 
 function describe(a: ActivityRow): string {
@@ -588,6 +643,7 @@ function ActivityTab({ eventId }: { eventId: string }) {
 function activityIcon(action: string) {
   if (action.startsWith("file.")) return <FileText />;
   if (action.startsWith("checklist.")) return <CheckSquare />;
+  if (action.startsWith("report.")) return <NotebookPen />;
   if (action.startsWith("presentation.") || action.startsWith("readiness.") || action.startsWith("event.devices")) return <MonitorPlay />;
   if (action.startsWith("item.")) return <ListOrdered />;
   return <Activity />;

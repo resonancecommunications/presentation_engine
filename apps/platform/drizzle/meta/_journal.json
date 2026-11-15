@@ -36,6 +36,13 @@
       "when": 1794661825008,
       "tag": "0004_offline_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794737143297,
+      "tag": "0005_reports",
+      "breakpoints": true
     }
   ]
 }

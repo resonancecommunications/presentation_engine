@@ -428,3 +428,15 @@ running alongside the dev server). `connect()` claims `<PGLITE_DIR>.lock`
 (pid + start time) and refuses with a clear message while a running process
 holds it; a lock left by a dead process is taken over; the lock is released
 on exit. Production with `DATABASE_URL` (PostgreSQL) is unaffected.
+
+### ADR-27 Event report: computed timings, stored notes and photos, PDF by print
+The report's figures (planned vs actual per item, start delay, overrun,
+on-time share, checklist) are computed in the browser from the workspace with
+the shared timeline (`apps/platform/src/lib/report.ts`), so they always match
+the Live tab and need no extra storage. Only what people add is stored:
+`report_notes` (one per event day "YYYY-MM-DD", or "" for the whole event)
+and `report_photos` (JPEG/PNG/WebP up to 20 MB, sniffed by content, in the
+same `FileStorage` under `reports/<event>/<photo>`, served inline in a CSP
+sandbox). Days are calendar days in the browser's time zone. The PDF is the
+print stylesheet of `/events/:id/report/print` ("Save as PDF"): no server-side
+PDF engine to install. Editable until the event is archived.
