@@ -143,10 +143,17 @@ above the QR code.
 The platform's **Live** tab can also control the screen while there is
 internet. Without internet, use the live control page.
 
-**Appearance:** live control is dark by default. Each tablet (and the
-operator console) can switch to **Light** or **Auto** (follows the device)
-under **System → This device**. The screen preview stays dark, like the
-projector.
+**Unpairing a tablet:** only an administrator can, on the platform under
+**Admin → Presentation computers**. Each computer lists its paired tablets
+with an **Unpair** button; the presentation computer must be online. The
+tablet loses control right away and shows the pairing screen. A tablet cannot
+unpair itself. Without internet, `pnpm cli pin --reset` on the presentation
+computer unpairs every tablet.
+
+**Appearance:** live control is light by default, like the platform. Each
+tablet (and the operator console) can switch to **Dark** (for dark venues) or
+**Auto** (follows the device) under **System → This device**. The screen
+preview stays dark, like the projector.
 
 ## Stage timer
 

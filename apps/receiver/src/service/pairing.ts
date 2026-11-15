@@ -6,7 +6,9 @@ import path from "node:path";
  * Controller pairing for the LAN control channel. Works fully offline:
  * the receiver shows a 6-digit PIN (console / operator window); a tablet that
  * enters it receives a long-lived controller token. Only token hashes are
- * stored. Regenerating the PIN does not revoke existing tablets; `revokeAll` does.
+ * stored. Regenerating the PIN does not revoke existing tablets. Tablets
+ * cannot unpair themselves: an administrator unpairs them from the platform
+ * (relayed here as `revoke(id)`).
  */
 
 interface StoredController {
@@ -14,6 +16,16 @@ interface StoredController {
   name: string;
   tokenHash: string;
   createdAt: string;
+  /** The presentation computer's own operator window (re-issued at each start). */
+  operator?: boolean;
+}
+
+/** A paired controller as the administrator sees it (no token material). */
+export interface ControllerInfo {
+  id: string;
+  name: string;
+  createdAt: string;
+  operator: boolean;
 }
 
 interface PairingFile {
@@ -62,23 +74,49 @@ export class PairingStore {
     return this.issue(name);
   }
 
-  /** Issues a token without a PIN (operator console started by the local shell). */
-  async issue(name: string): Promise<string> {
+  /** Issues a controller token without a PIN. */
+  async issue(name: string, operator = false): Promise<string> {
     const token = `rctl_${randomBytes(32).toString("base64url")}`;
+    // The operator window gets a fresh token at every start: keep only the latest.
+    if (operator) this.data.controllers = this.data.controllers.filter((c) => !c.operator);
     this.data.controllers.push({
       id: randomUUID(),
       name: name.slice(0, 80) || "Controller",
       tokenHash: hash(token),
       createdAt: new Date().toISOString(),
+      ...(operator ? { operator: true } : {}),
     });
     await this.save();
     return token;
   }
 
-  verify(token: string | undefined | null): boolean {
-    if (!token || !token.startsWith("rctl_") || token.length > 200) return false;
+  /** Token for the operator console started by the local shell. */
+  issueOperator(): Promise<string> {
+    return this.issue("Operator console", true);
+  }
+
+  /** The controller id a token belongs to, or null. */
+  identify(token: string | undefined | null): string | null {
+    if (!token || !token.startsWith("rctl_") || token.length > 200) return null;
     const h = hash(token);
-    return this.data.controllers.some((c) => c.tokenHash === h);
+    return this.data.controllers.find((c) => c.tokenHash === h)?.id ?? null;
+  }
+
+  verify(token: string | undefined | null): boolean {
+    return this.identify(token) !== null;
+  }
+
+  list(): ControllerInfo[] {
+    return this.data.controllers.map((c) => ({ id: c.id, name: c.name, createdAt: c.createdAt, operator: c.operator === true }));
+  }
+
+  /** Unpairs one controller (administrator, through the platform). False if unknown. */
+  async revoke(id: string): Promise<boolean> {
+    const before = this.data.controllers.length;
+    this.data.controllers = this.data.controllers.filter((c) => c.id !== id);
+    if (this.data.controllers.length === before) return false;
+    await this.save();
+    return true;
   }
 
   async regeneratePin(): Promise<string> {

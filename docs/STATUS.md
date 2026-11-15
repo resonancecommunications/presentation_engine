@@ -207,7 +207,8 @@ _Last updated: 2026-11-14 (session 6)_
   unless reopened. Tests: receiver purge rules, platform status endpoint, and an end-to-end run.
 - **Embedded database lock** (new): a second process can no longer open (and corrupt) the development
   database; it gets a clear message instead (ADR-26).
-- **Live control light mode** (new): Dark / Light / Auto per device.
+- **Live control appearance**: Light (default, like every portal) / Dark / Auto per device.
+- **Unpairing tablets** (new): only an administrator, from Admin → Presentation computers (relayed to the computer; tablets have no Unpair button).
 - **Timer in any corner** (new): the corner timer can sit in any of the four corners; sizes follow the
   screen's shorter side.
 - **QR pairing** (new): the operator console shows a QR code that opens live control with the PIN filled

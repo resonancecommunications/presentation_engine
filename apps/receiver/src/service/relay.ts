@@ -1,6 +1,7 @@
 import type { RelayMessage } from "@resonance/shared";
 import type { PlatformClient } from "../platformClient.ts";
 import type { Hub } from "./hub.ts";
+import type { PairingStore } from "./pairing.ts";
 import type { Scheduler } from "./scheduler.ts";
 
 /**
@@ -19,6 +20,7 @@ export class RelayClient {
     private readonly client: PlatformClient,
     private readonly hub: Hub,
     private readonly scheduler: Scheduler,
+    private readonly pairing: PairingStore,
     /** `recovered` = the relay was offline and has just reconnected. */
     private readonly onConnectivity: (online: boolean, recovered: boolean) => void = () => {},
   ) {}
@@ -66,6 +68,13 @@ export class RelayClient {
     if (m.kind === "command") {
       const ack = await this.hub.executeRemote(m.id, m.command);
       await this.client.relayResult({ id: m.id, ok: ack.ok, error: ack.error }).catch(() => {});
+      return;
+    }
+    if (m.kind === "unpair") {
+      const ok = await this.pairing.revoke(m.controllerId);
+      if (ok) this.hub.disconnectController(m.controllerId);
+      void this.scheduler.heartbeat(); // the admin's list updates right away
+      await this.client.relayResult({ id: m.id, ok, error: ok ? null : "This tablet is no longer paired" }).catch(() => {});
       return;
     }
     // Tasks can take minutes (large downloads, hashing): don't block commands.

@@ -400,8 +400,9 @@ Resonance brand fonts (`fonts.css`: Bricolage Grotesque for headings and the
 timer, IBM Plex Sans for interface text). Plain CSS classes work for both the
 React admin portal and the plain-TypeScript control page. Brand teal
 `#01d2b2` is a fill with dark ink text (white on teal fails contrast); teal
-text on light surfaces uses `--accent-text`. The admin portal is always light
-(`:root`); the tablet control and operator console add `theme-dark`; the
+text on light surfaces uses `--accent-text`. Every portal is light by default
+(`:root`); the tablet control and operator console add `theme-dark` when a
+device chooses Dark (or Auto on a dark device); the
 projector screens use the brand's deep green. Fonts and icons (Lucide:
 `lucide-react` in the platform, `lucide` in the receiver) are bundled — the
 receiver's web build bundles `styles.css` with esbuild and serves the font
@@ -456,3 +457,16 @@ timer is shared but shown per screen (`timer.screens`). Labels and fit modes
 in `.receiver/screens.json`; displays apply them as `body[data-fit]`
 (object-fit for images and video; scale for PDF and PowerPoint). The
 heartbeat sends a compact `screens` list for the platform's Live tab.
+
+### ADR-29 Only an administrator unpairs a tablet
+
+Tablets cannot unpair themselves (no button on live control). The receiver
+reports its paired tablets (id, name, date; never token material) with its
+heartbeat; **Admin → Presentation computers** lists them, and **Unpair**
+sends an `unpair` message down the relay. The receiver revokes the token and
+closes that tablet's connection with code 4003, so it shows the pairing screen
+with a notice. Unpairing needs the computer online; offline,
+`pin --reset` on the computer revokes every tablet. The operator console's
+token is re-issued at each start (only the latest is kept) and is not listed
+for unpairing.
+

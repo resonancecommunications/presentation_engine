@@ -114,7 +114,7 @@ async function operatorToken(r: ReceiverHandle, dataDir: string): Promise<string
   const file = path.join(dataDir, ".receiver", "operator-token");
   const existing = await readFile(file, "utf8").catch(() => "");
   if (existing && r.pairing.verify(existing.trim())) return existing.trim();
-  const token = await r.pairing.issue("Operator console");
+  const token = await r.pairing.issueOperator();
   await writeFile(file, token, { mode: 0o600 });
   return token;
 }
@@ -163,7 +163,7 @@ function createOperatorWindow(origin: string, token: string): BrowserWindow {
     width: 1000,
     height: 820,
     title: "Resonance Receiver — Operator",
-    backgroundColor: "#060908",
+    backgroundColor: "#f5f7f6",
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   lockDown(win, origin);

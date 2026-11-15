@@ -17,6 +17,8 @@ import { POST as relayResult } from "@/app/api/devices/relay/results/route";
 import { POST as createDevice } from "@/app/api/devices/route";
 import { PUT as assignDevices } from "@/app/api/events/[id]/devices/route";
 import { POST as heartbeat } from "@/app/api/devices/heartbeat/route";
+import { DELETE as unpairTablet } from "@/app/api/devices/[id]/controllers/[controllerId]/route";
+import { GET as listDevices } from "@/app/api/devices/route";
 import { POST as syncReport } from "@/app/api/devices/sync-report/route";
 import { DEFAULT_CHECKLIST } from "@resonance/shared";
 import { call, createUserAndLogin, SAMPLES, setupTestDb } from "./helpers";
@@ -196,6 +198,34 @@ describe("relay", () => {
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/did not respond/) });
     const later = await call(relayPoll, { headers: bearer(dev.token), url: "http://localhost:3000/api/devices/relay?wait=0" });
     expect(later.data.messages).toEqual([]);
+  });
+
+  it("only an administrator unpairs a tablet, relayed to the presentation computer", async () => {
+    const dev = await device();
+    const ipad = { id: "00000000-0000-4000-8000-0000000000a1", name: "Coordinator iPad", createdAt: "2026-11-15T08:00:00Z", operator: false };
+    const operator = { id: "00000000-0000-4000-8000-0000000000a2", name: "Operator console", createdAt: "2026-11-15T08:00:00Z", operator: true };
+    await call(heartbeat, { body: { appVersion: "x", controlUrls: [], status: { paired: [ipad, operator] } }, headers: bearer(dev.token) });
+    const params = { id: dev.id, controllerId: ipad.id };
+
+    // coordinators cannot; the operator console and unknown tablets cannot be unpaired
+    expect((await call(unpairTablet, { method: "DELETE", params, cookie })).status).toBe(403);
+    expect((await call(unpairTablet, { method: "DELETE", params: { id: dev.id, controllerId: operator.id }, cookie: admin })).status).toBe(422);
+    expect((await call(unpairTablet, { method: "DELETE", params: { id: dev.id, controllerId: "00000000-0000-4000-8000-0000000000ff" }, cookie: admin })).status).toBe(404);
+    // the presentation computer must be connected
+    expect((await call(unpairTablet, { method: "DELETE", params, cookie: admin })).status).toBe(409);
+
+    await call(relayPoll, { headers: bearer(dev.token), url: "http://localhost:3000/api/devices/relay?wait=0" });
+    const poll = call(relayPoll, { headers: bearer(dev.token), url: "http://localhost:3000/api/devices/relay?wait=5" });
+    await new Promise((r) => setTimeout(r, 50));
+    const sent = call(unpairTablet, { method: "DELETE", params, cookie: admin });
+    const { data } = await poll;
+    expect(data.messages).toEqual([{ id: expect.stringMatching(/^unpair-/), kind: "unpair", controllerId: ipad.id }]);
+    await call(relayResult, { body: { id: data.messages[0].id, ok: true }, headers: bearer(dev.token) });
+    expect((await sent).data).toEqual({ unpaired: true });
+
+    // gone from the administrator's list right away
+    const listed = (await call(listDevices, { cookie: admin })).data.devices.find((d: { id: string }) => d.id === dev.id);
+    expect(listed.lastStatus.paired).toEqual([operator]);
   });
 
   it("rejects commands for other events' files and unassigned devices", async () => {

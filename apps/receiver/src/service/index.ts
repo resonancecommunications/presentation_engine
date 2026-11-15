@@ -103,11 +103,12 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     syncIntervalMs: opts.syncIntervalMs ?? syncIntervalFromEnv(),
     heartbeatMs: opts.heartbeatMs ?? 30_000,
     controlUrls,
+    paired: () => pairing.list(),
   });
   await scheduler.start();
   hub.onStateChange = () => scheduler.nudgeHeartbeat();
   const relay = client
-    ? new RelayClient(client, hub, scheduler, (online, recovered) => {
+    ? new RelayClient(client, hub, scheduler, pairing, (online, recovered) => {
         if (state.receiver.platformOnline !== online) {
           state.receiver.platformOnline = online;
           hub.changed();

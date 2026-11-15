@@ -1,3 +1,4 @@
+import type { ControllerInfo } from "./pairing.ts";
 import { constants } from "node:fs";
 import { access, mkdir, statfs } from "node:fs/promises";
 import { PURGEABLE_EVENT_STATUSES, type LocalEventSummary, type ReceiverState, type ReceiverStorage } from "@resonance/shared";
@@ -54,7 +55,7 @@ export class Scheduler {
     private readonly store: LocalStore,
     private readonly client: PlatformClient | null,
     private readonly changed: () => void,
-    private readonly opts: { syncIntervalMs: number; heartbeatMs: number; controlUrls: () => string[] },
+    private readonly opts: { syncIntervalMs: number; heartbeatMs: number; controlUrls: () => string[]; paired?: () => ControllerInfo[] },
   ) {}
 
   async start(): Promise<void> {
@@ -212,6 +213,8 @@ export class Scheduler {
           timer: s.timer,
           events: s.events,
           controllers: s.controllers,
+          // Paired tablets, so an administrator can unpair them from the platform.
+          paired: this.opts.paired?.() ?? [],
           storage: await storageInfo(this.store.dataDir),
         },
       });

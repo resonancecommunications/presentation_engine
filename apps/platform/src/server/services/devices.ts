@@ -66,6 +66,28 @@ export async function revokeDevice(db: Db, id: string) {
   return device;
 }
 
+/**
+ * Administrator unpairs a tablet from a presentation computer. Tablets cannot
+ * unpair themselves; the request is relayed to the receiver, which revokes the
+ * tablet's token and closes its connection.
+ */
+export async function unpairController(db: Db, deviceId: string, controllerId: string): Promise<void> {
+  const [device] = await db.select(publicColumns).from(devices).where(eq(devices.id, deviceId));
+  if (!device) throw notFound("Device");
+  if (device.revokedAt) throw invalidState("Device is revoked");
+  const status = (device.lastStatus ?? {}) as { paired?: { id: string; operator?: boolean }[] };
+  const known = status.paired?.find((c) => c.id === controllerId);
+  if (!known) throw notFound("Paired tablet");
+  if (known.operator) throw invalidState("The operator console on the presentation computer cannot be unpaired");
+  const result = await getRelay().sendUnpair(deviceId, controllerId);
+  // Unpaired now, or already gone on the receiver: drop it from the list either way.
+  if (!result.ok && result.error !== "This tablet is no longer paired") throw invalidState(result.error ?? "The presentation computer could not unpair the tablet");
+  await db
+    .update(devices)
+    .set({ lastStatus: { ...status, paired: status.paired!.filter((c) => c.id !== controllerId) } })
+    .where(eq(devices.id, deviceId));
+}
+
 export async function authenticateDevice(db: Db, token: string, ip: string | null): Promise<DeviceInfo | null> {
   if (!token.startsWith(TOKEN_PREFIX) || token.length > 200) return null;
   const [d] = await db

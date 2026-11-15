@@ -57,7 +57,8 @@ const ACK_CACHE = 500;
 const STATE_THROTTLE_MS = 200;
 
 export class Hub {
-  private controllers = new Set<WebSocket>();
+  /** Connected controllers → the paired controller id they authenticated as. */
+  private controllers = new Map<WebSocket, string>();
   private displays = new Map<string, WebSocket>();
   private pending = new Map<string, Pending>();
   private acks = new Map<string, Ack>();
@@ -165,14 +166,20 @@ export class Hub {
         if (!isLoopback(req.socket.remoteAddress)) return ws.close(4003, "display must run on this computer");
         this.attachDisplay(ws, hello.data.screen ?? MAIN_SCREEN);
       } else {
-        if (!this.pairing.verify(hello.data.token)) return ws.close(4003, "not paired");
-        this.attachController(ws);
+        const controllerId = this.pairing.identify(hello.data.token);
+        if (!controllerId) return ws.close(4003, "not paired");
+        this.attachController(ws, controllerId);
       }
     });
   }
 
-  private attachController(ws: WebSocket) {
-    this.controllers.add(ws);
+  /** Administrator unpaired a controller: close its live connections. */
+  disconnectController(controllerId: string): void {
+    for (const [ws, id] of this.controllers) if (id === controllerId) ws.close(4003, "unpaired by an administrator");
+  }
+
+  private attachController(ws: WebSocket, controllerId: string) {
+    this.controllers.set(ws, controllerId);
     this.state.controllers = this.controllers.size;
     send(ws, { type: "welcome", role: "controller", state: this.state, serverTime: Date.now() });
     this.changed();
@@ -319,7 +326,7 @@ export class Hub {
     this.broadcastTimer = setTimeout(() => {
       this.broadcastTimer = null;
       const msg: ServerMessage = { type: "state", state: this.state, serverTime: Date.now() };
-      for (const c of this.controllers) send(c, msg);
+      for (const c of this.controllers.keys()) send(c, msg);
     }, STATE_THROTTLE_MS);
   }
 
@@ -327,7 +334,7 @@ export class Hub {
     if (this.broadcastTimer) clearTimeout(this.broadcastTimer);
     for (const [, p] of this.pending) clearTimeout(p.timer);
     this.pending.clear();
-    for (const c of this.controllers) c.close(1001, "receiver shutting down");
+    for (const c of this.controllers.keys()) c.close(1001, "receiver shutting down");
     for (const d of this.displays.values()) d.close(1001, "receiver shutting down");
   }
 }

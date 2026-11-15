@@ -82,7 +82,9 @@ export type RelayTask = (typeof RELAY_TASKS)[number];
 
 export type RelayMessage =
   | { id: string; kind: "command"; command: z.infer<typeof commandSchema> }
-  | { id: string; kind: "task"; task: RelayTask; eventId: string };
+  | { id: string; kind: "task"; task: RelayTask; eventId: string }
+  /** Administrator unpairs a tablet (controllers cannot unpair themselves). */
+  | { id: string; kind: "unpair"; controllerId: string };
 
 export const relayResultSchema = z.object({
   id: z.string().min(1).max(80),

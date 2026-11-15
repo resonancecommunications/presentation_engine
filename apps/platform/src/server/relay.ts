@@ -86,6 +86,15 @@ export class RelayHub {
 
   /** Coordinator side: sends a presentation command and waits for the receiver's result. */
   sendCommand(deviceId: string, command: Command, timeoutMs = RELAY_RESULT_TIMEOUT_MS): Promise<RelayResult> {
+    return this.request(deviceId, "relay", (id) => ({ id, kind: "command", command }), timeoutMs);
+  }
+
+  /** Administrator side: unpairs a tablet from the presentation computer and waits for the result. */
+  sendUnpair(deviceId: string, controllerId: string, timeoutMs = RELAY_RESULT_TIMEOUT_MS): Promise<RelayResult> {
+    return this.request(deviceId, "unpair", (id) => ({ id, kind: "unpair", controllerId }), timeoutMs);
+  }
+
+  private request(deviceId: string, prefix: string, build: (id: string) => RelayMessage, timeoutMs: number): Promise<RelayResult> {
     if (!this.isConnected(deviceId)) {
       throw new AppError(
         409,
@@ -93,7 +102,7 @@ export class RelayHub {
         "The presentation computer is not connected to the platform. Use live control on the venue network.",
       );
     }
-    const id = `relay-${randomUUID()}`;
+    const id = `${prefix}-${randomUUID()}`;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -102,7 +111,7 @@ export class RelayHub {
         resolve({ id, ok: false, error: "The presentation computer did not respond in time" });
       }, timeoutMs);
       this.pending.set(id, { deviceId, resolve, timer });
-      this.deliver(deviceId, { id, kind: "command", command });
+      this.deliver(deviceId, build(id));
     });
   }
 

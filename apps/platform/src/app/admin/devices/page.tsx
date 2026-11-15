@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, AlertTriangle, Monitor, MonitorCog } from "lucide-react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { AlertCircle, AlertTriangle, Monitor, MonitorCog, TabletSmartphone, Unlink } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { useMe } from "@/components/AppShell";
 import { fmtDateTime } from "@/lib/format";
-import type { DeviceRow } from "@/lib/types";
+import type { DeviceRow, PairedController } from "@/lib/types";
 import { confirmDialog, PageHeader } from "@/components/ui";
 
 /** Registration of presentation computers (Resonance Presentation Receiver). */
@@ -17,7 +17,9 @@ export default function DevicesPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    api<{ devices: DeviceRow[] }>("/api/devices").then((r) => setDevices(r.devices)).catch((e) => setError(errorMessage(e)));
+    api<{ devices: DeviceRow[] }>("/api/devices")
+      .then((r) => setDevices(r.devices))
+      .catch((e) => setError(errorMessage(e)));
   }, []);
   useEffect(load, [load]);
 
@@ -37,10 +39,41 @@ export default function DevicesPage() {
   }
 
   async function revoke(d: DeviceRow) {
-    if (!(await confirmDialog({ title: `Revoke “${d.name}”?`, message: "It will no longer be able to download event files. This cannot be undone.", confirmLabel: "Revoke", danger: true })))
+    if (
+      !(await confirmDialog({
+        title: `Revoke “${d.name}”?`,
+        message: "It will no longer be able to download event files. This cannot be undone.",
+        confirmLabel: "Revoke",
+        danger: true,
+      }))
+    )
       return;
     try {
-      await api(`/api/devices/${d.id}`, { method: "PATCH", body: { revoked: true } });
+      await api(`/api/devices/${d.id}`, {
+        method: "PATCH",
+        body: { revoked: true },
+      });
+      load();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function unpair(d: DeviceRow, c: PairedController) {
+    if (
+      !(await confirmDialog({
+        title: `Unpair “${c.name}”?`,
+        message: `It loses live control of “${d.name}” right away. It can be paired again with the PIN shown on the presentation computer.`,
+        confirmLabel: "Unpair",
+        danger: true,
+      }))
+    )
+      return;
+    setError(null);
+    try {
+      await api(`/api/devices/${d.id}/controllers/${c.id}`, {
+        method: "DELETE",
+      });
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -105,28 +138,53 @@ export default function DevicesPage() {
                   </td>
                 </tr>
               )}
-              {devices.map((d) => (
-                <tr key={d.id}>
-                  <td>
-                    <div className="row-nowrap" style={{ gap: 10 }}>
-                      <span className="device-icon" style={{ width: 32, height: 32 }}>
-                        <Monitor size={16} />
-                      </span>
-                      <span className="cell-strong">{d.name}</span>
-                    </div>
-                  </td>
-                  <td className="muted">{fmtDateTime(d.createdAt)}</td>
-                  <td className="muted">{d.lastSeenAt ? `${fmtDateTime(d.lastSeenAt)}${d.lastIp ? ` · ${d.lastIp}` : ""}` : "Never"}</td>
-                  <td>{d.revokedAt ? <span className="badge s-archived">Revoked</span> : <span className="badge badge-ok">Active</span>}</td>
-                  <td style={{ textAlign: "right" }}>
-                    {!d.revokedAt && (
-                      <button className="btn-sm btn-danger" onClick={() => revoke(d)}>
-                        Revoke
-                      </button>
+              {devices.map((d) => {
+                const tablets = d.revokedAt ? [] : (d.lastStatus?.paired ?? []).filter((c) => !c.operator);
+                return (
+                  <Fragment key={d.id}>
+                    <tr>
+                      <td>
+                        <div className="row-nowrap" style={{ gap: 10 }}>
+                          <span className="device-icon" style={{ width: 32, height: 32 }}>
+                            <Monitor size={16} />
+                          </span>
+                          <span className="cell-strong">{d.name}</span>
+                        </div>
+                      </td>
+                      <td className="muted">{fmtDateTime(d.createdAt)}</td>
+                      <td className="muted">{d.lastSeenAt ? `${fmtDateTime(d.lastSeenAt)}${d.lastIp ? ` · ${d.lastIp}` : ""}` : "Never"}</td>
+                      <td>{d.revokedAt ? <span className="badge s-archived">Revoked</span> : <span className="badge badge-ok">Active</span>}</td>
+                      <td style={{ textAlign: "right" }}>
+                        {!d.revokedAt && (
+                          <button className="btn-sm btn-danger" onClick={() => revoke(d)}>
+                            Revoke
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                    {tablets.length > 0 && (
+                      <tr className="sub-row" data-testid="paired-tablets">
+                        <td colSpan={5}>
+                          <div className="paired">
+                            <span className="small muted">Paired tablets</span>
+                            {tablets.map((c) => (
+                              <span key={c.id} className="paired-chip">
+                                <TabletSmartphone size={14} aria-hidden="true" />
+                                <span className="small strong">{c.name}</span>
+                                <span className="xsmall muted">since {fmtDateTime(c.createdAt)}</span>
+                                <button className="btn-sm btn-ghost" aria-label={`Unpair ${c.name}`} onClick={() => unpair(d, c)}>
+                                  <Unlink />
+                                  Unpair
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
                     )}
-                  </td>
-                </tr>
-              ))}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

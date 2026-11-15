@@ -266,6 +266,12 @@
 .device-card .stats .stat .v { font-size: var(--text-md); }
 @media (max-width: 760px) { .device-card .stats { grid-template-columns: 1fr 1fr; } }
 .device-icon { width: 40px; height: 40px; border-radius: var(--r); display: grid; place-items: center; background: var(--deep); color: var(--teal); flex: 0 0 auto; }
+/* Admin → Presentation computers: tablets paired with each computer's live control */
+tr.sub-row td { padding-top: 0; border-top: 0; }
+tr:has(+ tr.sub-row) td { border-bottom: 0; }
+.paired { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 42px; }
+.paired-chip { display: inline-flex; align-items: center; gap: 8px; padding: 2px 4px 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); }
+.paired-chip > svg { color: var(--text-2); }
 
 /* ------------------------------------------------------------ readiness */
 .ready-banner { display: flex; align-items: center; gap: 10px; font-weight: 600; padding: 12px 14px; border-radius: var(--r); }

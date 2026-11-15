@@ -142,14 +142,19 @@ function toast(text: string, ok = false) {
 async function api<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" });
   if (res.status === 401) {
-    unpair();
+    unpair(true);
     throw new Error("Not paired");
   }
   if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`);
   return (await res.json()) as T;
 }
 
-function unpair() {
+/** Set when an administrator unpaired this device (shown on the pairing view). */
+let unpairedNotice = false;
+
+/** Forgets this device's token after the receiver rejected it (only an administrator can unpair). */
+function unpair(byAdmin = false) {
+  unpairedNotice = byAdmin;
   token = null;
   store(TOKEN_KEY, null);
   ws?.close();
@@ -206,7 +211,7 @@ function connect() {
   };
   ws.onclose = (ev) => {
     connected = false;
-    if (ev.code === 4003) return unpair();
+    if (ev.code === 4003) return unpair(true);
     render();
     setTimeout(connect, backoff);
     backoff = Math.min(backoff * 2, 5000);
@@ -295,10 +300,10 @@ const fileIcon = (category: string, mime?: string) =>
 
 // ------------------------------------------------------------------ theme
 
-/** Per-device theme: dark by default (venues are dark), light, or follow the device. */
+/** Per-device theme: light by default (like every portal), dark for dark venues, or follow the device. */
 type Theme = "dark" | "light" | "auto";
 const THEME_KEY = "resonance.theme";
-let theme: Theme = (["dark", "light", "auto"] as const).find((t) => t === load(THEME_KEY)) ?? "dark";
+let theme: Theme = (["dark", "light", "auto"] as const).find((t) => t === load(THEME_KEY)) ?? "light";
 const prefersDark = matchMedia("(prefers-color-scheme: dark)");
 
 function applyTheme() {
@@ -340,6 +345,7 @@ function pairView() {
     const data = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
     if (!res.ok || !data.token) return toast(data.error ?? "Pairing failed");
     token = data.token;
+    unpairedNotice = false;
     store(TOKEN_KEY, token);
     connect();
     render();
@@ -355,6 +361,7 @@ function pairView() {
         "div",
         { class: "stack-sm" },
         h("h1", {}, "Pair this device"),
+        unpairedNotice && h("div", { class: "alert alert-warn", role: "status" }, ic(Unlink), h("span", {}, "This device was unpaired by an administrator. Pair it again to continue.")),
         h("p", { class: "muted" }, qrPin ? "PIN filled in from the QR code. Name this device, then tap Pair." : "Enter the PIN shown on the presentation computer, or scan its QR code."),
       ),
       h("label", {}, "PIN", pin),
@@ -1013,7 +1020,7 @@ function systemView(s: ReceiverState) {
     storageCard(s),
     card(
       {},
-      cardHead(Unlink, "This device"),
+      cardHead(TabletSmartphone, "This device"),
       h(
         "div",
         { class: "spread" },
@@ -1021,13 +1028,12 @@ function systemView(s: ReceiverState) {
         h(
           "div",
           { class: "seg", role: "group", "aria-label": "Appearance" },
-          ...(["dark", "light", "auto"] as const).map((t) =>
+          ...(["light", "dark", "auto"] as const).map((t) =>
             h("button", { "aria-pressed": String(theme === t), onclick: () => setTheme(t) }, t === "dark" ? "Dark" : t === "light" ? "Light" : "Auto"),
           ),
         ),
       ),
-      h("p", { class: "small muted" }, "Unpairing removes this device's access. Pair again with the PIN shown on the presentation computer."),
-      h("div", {}, h("button", { class: "btn-danger", onclick: () => confirm("Unpair this device?") && unpair() }, ic(Unlink), "Unpair this device")),
+      h("p", { class: "small muted" }, "To unpair this device, ask an administrator: Admin → Presentation computers on the platform."),
     ),
   );
 }

@@ -112,6 +112,16 @@ export interface ReceiverStatusSnapshot {
   timer?: TimerState;
   events?: { id: string; title: string; totalFiles: number; syncedFiles: number; ready: boolean; syncedAt: string }[];
   controllers?: number;
+  /** Tablets paired with live control (an administrator can unpair them). */
+  paired?: PairedController[];
+}
+
+export interface PairedController {
+  id: string;
+  name: string;
+  createdAt: string;
+  /** The presentation computer's own operator window. */
+  operator: boolean;
 }
 
 export interface EventDeviceRow extends DeviceRow {

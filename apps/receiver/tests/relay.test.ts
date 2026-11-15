@@ -159,6 +159,38 @@ describe("platform relay", () => {
     expect(r.state.receiver.platformConfigured).toBe(true);
   });
 
+  it("unpairs a tablet when an administrator asks through the platform", async () => {
+    const tabletToken = (await r.pairing.pair(r.pairing.pin, "Coordinator iPad"))!;
+    await r.pairing.issueOperator();
+    await r.pairing.issueOperator(); // re-issued at each start: only the latest is kept
+    const tablet = await Client.open(`ws://127.0.0.1:${r.port}/ws`, { type: "hello", role: "controller", token: tabletToken });
+    await tablet.next("welcome");
+    expect(r.pairing.list().map((c) => [c.name, c.operator])).toEqual([
+      ["Coordinator iPad", false],
+      ["Operator console", true],
+    ]);
+
+    // the heartbeat tells the platform which tablets are paired
+    await r.scheduler.heartbeat();
+    const paired = platform.heartbeats.at(-1)!.paired as { id: string; name: string }[];
+    const ipad = paired.find((c) => c.name === "Coordinator iPad")!;
+    expect(ipad).toBeTruthy();
+    expect(JSON.stringify(paired)).not.toContain("rctl_"); // no token material leaves the computer
+
+    platform.push({ id: "unpair-1", kind: "unpair", controllerId: ipad.id });
+    expect(await tablet.closed).toBe(4003); // the live connection is closed: the tablet shows the pairing view
+    await until(() => platform.results.find((x) => x.id === "unpair-1"));
+    expect(platform.results).toContainEqual({ id: "unpair-1", ok: true, error: null });
+    expect(r.pairing.verify(tabletToken)).toBe(false);
+    const res = await fetch(`${r.localUrl}/api/state`, { headers: { authorization: `Bearer ${tabletToken}` } });
+    expect(res.status).toBe(401);
+
+    // already unpaired: reported, not an error loop
+    platform.push({ id: "unpair-2", kind: "unpair", controllerId: ipad.id });
+    await until(() => platform.results.find((x) => x.id === "unpair-2"));
+    expect(platform.results.find((x) => x.id === "unpair-2")?.ok).toBe(false);
+  });
+
   it("recovers after a platform outage and catches up with a sync right away", async () => {
     await until(() => platform.polls > 0 && platform.eventListCalls > 0 && !r.state.receiver.syncing);
     platform.down = true;
