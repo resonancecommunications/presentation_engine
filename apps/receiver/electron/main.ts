@@ -68,11 +68,17 @@ async function main() {
   powerSaveBlocker.start("prevent-display-sleep");
   webView = installWebView((win) => [...presentations.values()].includes(win));
   operator = createOperatorWindow(receiver.localUrl, await operatorToken(receiver, dataDir));
-  placePresentation();
+  placePresentation(true);
   installMenu();
-  for (const ev of ["display-added", "display-removed", "display-metrics-changed"] as const) {
-    screen.on(ev as "display-added", () => placePresentation());
-  }
+  screen.on("display-added", () => schedulePlacement());
+  screen.on("display-removed", () => schedulePlacement());
+  // A window going fullscreen hides the menu bar and changes the display's work
+  // area, which fires this event again: only real changes (resolution,
+  // arrangement, scaling, rotation) move the windows, or they loop forever.
+  screen.on("display-metrics-changed", (_e, _d, changed) => {
+    if (changed.every((m) => m === "workArea")) return;
+    schedulePlacement();
+  });
 }
 
 /**
@@ -100,7 +106,7 @@ function installMenu() {
           accelerator: "CmdOrCtrl+Shift+F",
           click: () => presentations.forEach((w) => w.setFullScreen(!w.isFullScreen())),
         },
-        { label: "Put display windows on the screens", click: () => placePresentation() },
+        { label: "Put display windows on the screens", click: () => placePresentation(true) },
         { type: "separator" },
         { role: "quit" },
       ],
@@ -175,20 +181,72 @@ function createOperatorWindow(origin: string, token: string): BrowserWindow {
   return win;
 }
 
+/** Screen events arrive in bursts while a display connects: place once it settles. */
+let placementTimer: NodeJS.Timeout | null = null;
+function schedulePlacement() {
+  if (placementTimer) clearTimeout(placementTimer);
+  placementTimer = setTimeout(() => {
+    placementTimer = null;
+    placePresentation();
+  }, 500);
+}
+
+/** The display layout the windows were last placed for (ids and bounds, not work areas). */
+let placedLayout = "";
+/** Windows in a fullscreen animation (macOS): left alone until it finishes. */
+const inTransition = new Set<BrowserWindow>();
+
+const onDisplay = (win: BrowserWindow, d: Display) => screen.getDisplayMatching(win.getBounds()).id === d.id;
+
+/** Fullscreen on display `d`, without toggling a window that is already there (or still animating). */
+function fullscreenOn(win: BrowserWindow, d: Display) {
+  if (inTransition.has(win)) return;
+  if (win.isFullScreen() && onDisplay(win, d)) return;
+  const settle = (ev: "enter-full-screen" | "leave-full-screen", then?: () => void) => {
+    inTransition.add(win);
+    const done = () => {
+      clearTimeout(fallback);
+      inTransition.delete(win);
+      then?.();
+    };
+    const fallback = setTimeout(() => {
+      win.removeListener(ev as "enter-full-screen", done);
+      done();
+    }, 3000);
+    win.once(ev as "enter-full-screen", done);
+  };
+  const enter = () => {
+    if (win.isDestroyed()) return;
+    win.setBounds(d.bounds);
+    settle("enter-full-screen");
+    win.setFullScreen(true);
+  };
+  if (win.isFullScreen()) {
+    // On the wrong display: leave fullscreen first, move once that has finished.
+    settle("leave-full-screen", enter);
+    win.setFullScreen(false);
+  } else enter();
+}
+
 /**
  * One presentation window per external display, numbered left to right (or a
  * window on the main screen when it is the only one). Follows hot-plugging.
+ * Does nothing when the layout has not changed, unless forced (menu, start-up).
  */
-function placePresentation() {
+function placePresentation(force = false) {
   if (!receiver) return;
   const displays = screen.getAllDisplays();
   const primary = screen.getPrimaryDisplay();
   const externals = displays.filter((d) => d.id !== primary.id).sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y);
   const targets: Display[] = externals.length ? externals : [primary];
+  const layout = JSON.stringify([primary.id, displays.map((d) => [d.id, d.bounds, d.scaleFactor, d.rotation])]);
+  if (!force && layout === placedLayout && targets.every((t) => presentations.has(String(t.id)))) return;
+  placedLayout = layout;
 
   for (const [id, win] of presentations) {
     if (targets.some((t) => String(t.id) === id)) continue;
     closingByApp.add(win);
+    inTransition.delete(win);
     win.close();
   }
   for (const d of targets) {
@@ -199,14 +257,12 @@ function placePresentation() {
       presentations.set(id, win);
     }
     if (externals.length || FORCE_FULLSCREEN) {
-      win.setFullScreen(false);
-      win.setBounds(d.bounds);
-      win.setFullScreen(true);
+      fullscreenOn(win, d);
       win.setAlwaysOnTop(externals.length > 0, "screen-saver");
     } else {
       // Single screen: keep the operator console usable; press F in the display to go fullscreen.
       win.setAlwaysOnTop(false);
-      win.setFullScreen(false);
+      if (win.isFullScreen() && !inTransition.has(win)) win.setFullScreen(false);
       const { x, y, width, height } = primary.workArea;
       win.setBounds({ x: x + Math.round(width * 0.45), y: y + 40, width: Math.round(width * 0.5), height: Math.round(width * 0.5 * 9 / 16) });
     }
