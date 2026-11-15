@@ -3,6 +3,10 @@ import { baseStatus, Unsupported, type RenderContext, type Renderer, type Render
 
 const SKIP_SECONDS = 10;
 
+/** The Resonance signal mark, as on the event and holding screens (display.html). */
+const BRAND_MARK =
+  '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="2.6" fill="#01d2b2"/><path d="M7.4 7.4a6.5 6.5 0 0 0 0 9.2M16.6 7.4a6.5 6.5 0 0 1 0 9.2" stroke="#01d2b2" stroke-width="2" stroke-linecap="round"/><path d="M4.2 4.2a11 11 0 0 0 0 15.6M19.8 4.2a11 11 0 0 1 0 15.6" stroke="#01d2b2" stroke-width="2" stroke-linecap="round" opacity=".45"/></svg>';
+
 /** Video and audio through the HTML5 media element. Audio shows a quiet title screen. */
 export class MediaRenderer implements Renderer {
   private el!: HTMLMediaElement;
@@ -24,7 +28,7 @@ export class MediaRenderer implements Renderer {
     } else {
       const wrap = document.createElement("div");
       wrap.className = "screen audio-screen";
-      wrap.innerHTML = `<div class="brand">RESONANCE</div><div class="screen-title"></div>`;
+      wrap.innerHTML = `<div class="brand">${BRAND_MARK}Resonance</div><div class="screen-title"></div>`;
       wrap.querySelector(".screen-title")!.textContent = file.name.replace(/\.[^.]+$/, "");
       ctx.stage.append(wrap);
       this.el = document.createElement("audio");
