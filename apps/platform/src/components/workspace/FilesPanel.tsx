@@ -1,6 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { AlertCircle, Download, FilePlus2, Files as FilesIcon, Globe, History, Link2, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { confirmDialog, Menu, promptDialog } from "@/components/ui";
+import { FileIcon } from "@/components/fileIcons";
 import { ACCEPTED_EXTENSIONS, FILE_CATEGORY_LABELS, LINK_MIME } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { uploadFile } from "@/lib/upload";
@@ -56,10 +59,10 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
   const itemTitle = new Map(items.map((i) => [i.id, i.title]));
 
   return (
-    <div className="stack">
+    <div className="stack-lg">
       {!readOnly && (
         <div
-          className={`card dropzone ${dragging ? "dragging" : ""}`}
+          className={`dropzone ${dragging ? "dragging" : ""}`}
           onDragOver={(e) => {
             e.preventDefault();
             setDragging(true);
@@ -71,13 +74,20 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
             uploadMany(e.dataTransfer.files);
           }}
         >
-          <div>
-            <strong>Drop files here</strong> or{" "}
-            <button className="btn-sm btn-primary" onClick={() => inputRef.current?.click()}>
+          <span className="dz-icon">
+            <Upload />
+          </span>
+          <div className="grow">
+            <div className="strong">Drop files here to upload</div>
+            <div className="muted small">Presentations, videos, images, audio, PDF and HTML/ZIP web content.</div>
+          </div>
+          <div className="row">
+            <AddLinkButton eventId={eventId} onAdded={onChanged} />
+            <button className="btn-primary" onClick={() => inputRef.current?.click()}>
+              <Plus />
               Choose files
             </button>
           </div>
-          <div className="muted small">Presentations, videos, images, audio, PDF, HTML/ZIP web content.</div>
           <input
             ref={inputRef}
             type="file"
@@ -92,47 +102,58 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
         </div>
       )}
 
-      {!readOnly && <AddLinkForm eventId={eventId} onAdded={onChanged} />}
-
-      {jobs.map((j) => (
-        <div key={j.key} className="card stack" style={{ gap: 6 }}>
-          <div className="spread">
-            <span>{j.name}</span>
-            {j.error ? (
-              <button className="btn-sm btn-ghost" onClick={() => setJobs((js) => js.filter((x) => x.key !== j.key))}>
-                Dismiss
+      {jobs.length > 0 && (
+        <div className="card stack">
+          {jobs.map((j) => (
+            <div key={j.key} className="upload-row">
+              <span className="small strong truncate">{j.name}</span>
+              <button className="btn-sm btn-ghost btn-icon" aria-label={j.error ? "Dismiss" : "Cancel upload"} onClick={j.error ? () => setJobs((js) => js.filter((x) => x.key !== j.key)) : j.abort}>
+                <X />
               </button>
-            ) : (
-              <button className="btn-sm btn-ghost" onClick={j.abort}>
-                Cancel
-              </button>
-            )}
-          </div>
-          {j.error ? (
-            <div className="error">{j.error}</div>
-          ) : (
-            <div className="progress">
-              <div style={{ width: `${Math.round(j.progress * 100)}%` }} />
-              <span className="small">{j.progress >= 1 ? "Verifying…" : `${Math.round(j.progress * 100)}%`}</span>
+              {j.error ? (
+                <div className="error" style={{ gridColumn: "1 / -1" }}>
+                  <AlertCircle />
+                  <span>{j.error}</span>
+                </div>
+              ) : (
+                <div className="row-nowrap" style={{ gridColumn: "1 / -1" }}>
+                  <div className="progress grow">
+                    <div style={{ width: `${Math.round(j.progress * 100)}%` }} />
+                  </div>
+                  <span className="xsmall muted mono" style={{ width: 64, textAlign: "right" }}>
+                    {j.progress >= 1 ? "Verifying…" : `${Math.round(j.progress * 100)}%`}
+                  </span>
+                </div>
+              )}
             </div>
-          )}
+          ))}
         </div>
-      ))}
+      )}
 
-      {files.length === 0 && jobs.length === 0 && <div className="card muted">No files uploaded for this event yet.</div>}
+      {files.length === 0 && jobs.length === 0 && (
+        <div className="card empty">
+          <FilesIcon />
+          <strong>No files yet</strong>
+          <span>Upload the presentations, videos and documents for this event.</span>
+        </div>
+      )}
 
-      {files.map((f) => (
-        <FileCard
-          key={`${f.id}-v${f.currentVersion}`}
-          file={f}
-          itemTitles={f.itemIds.map((id) => itemTitle.get(id) ?? "?")}
-          activeDevices={activeDevices}
-          readOnly={readOnly}
-          onNewVersion={(file) => start(`/api/files/${f.id}/versions`, file)}
-          onChanged={onChanged}
-          onError={onError}
-        />
-      ))}
+      {files.length > 0 && (
+        <div className="file-list">
+          {files.map((f) => (
+            <FileCard
+              key={`${f.id}-v${f.currentVersion}`}
+              file={f}
+              itemTitles={f.itemIds.map((id) => itemTitle.get(id) ?? "?")}
+              activeDevices={activeDevices}
+              readOnly={readOnly}
+              onNewVersion={(file) => start(`/api/files/${f.id}/versions`, file)}
+              onChanged={onChanged}
+              onError={onError}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -171,7 +192,7 @@ function FileCard({
   }
 
   async function rename() {
-    const name = prompt("File name", file.displayName)?.trim();
+    const name = await promptDialog({ title: "Rename file", input: { label: "File name", value: file.displayName }, confirmLabel: "Rename" });
     if (!name || name === file.displayName) return;
     try {
       await api(`/api/files/${file.id}`, { method: "PATCH", body: { displayName: name } });
@@ -183,7 +204,7 @@ function FileCard({
 
   async function remove() {
     const used = itemTitles.length ? ` It is used by: ${itemTitles.join(", ")}.` : "";
-    if (!confirm(`Delete "${file.displayName}" and all its versions?${used}`)) return;
+    if (!(await confirmDialog({ title: `Delete “${file.displayName}”?`, message: `All its versions are deleted.${used}`, confirmLabel: "Delete file", danger: true }))) return;
     try {
       await api(`/api/files/${file.id}`, { method: "DELETE" });
       await onChanged();
@@ -196,7 +217,7 @@ function FileCard({
   const isLink = file.current.mimeType === LINK_MIME;
 
   async function changeUrl() {
-    const url = prompt("New web address (https://…)")?.trim();
+    const url = await promptDialog({ title: "Change web address", input: { label: "Address", type: "url", placeholder: "https://…" }, confirmLabel: "Save" });
     if (!url) return;
     try {
       await api(`/api/files/${file.id}/link`, { body: { url } });
@@ -207,133 +228,125 @@ function FileCard({
   }
 
   return (
-    <div className="card stack" style={{ gap: 8 }}>
-      <div className="spread" style={{ alignItems: "flex-start" }}>
-        <div className="stack" style={{ gap: 4 }}>
-          <div className="row" style={{ gap: 8 }}>
+    <div className="file-row">
+      <div className="file-main">
+        <span className={`ftile c-${file.category}`}>{isLink ? <Globe /> : <FileIcon category={file.category} />}</span>
+        <div className="stack-sm" style={{ minWidth: 0, gap: 3 }}>
+          <div className="row">
             <span className="item-title">{file.displayName}</span>
-            <span className="badge s-pending">{isLink ? "Web link · needs internet" : FILE_CATEGORY_LABELS[file.category]}</span>
-            <span className="badge s-ready">v{file.currentVersion}</span>
+            <span className="badge no-dot">{isLink ? "Web link · needs internet" : FILE_CATEGORY_LABELS[file.category]}</span>
+            <span className="badge badge-accent no-dot">v{file.currentVersion}</span>
           </div>
-          <div className="muted small mono">
+          <div className="muted small">
             {fmtBytes(file.current.sizeBytes)} · uploaded {fmtDateTime(file.current.uploadedAt)}
-            {file.current.uploadedByName ? ` by ${file.current.uploadedByName}` : ""} · SHA-256 {file.current.sha256.slice(0, 12)}…
-          </div>
-          <div className="small">
-            {itemTitles.length ? (
-              <>Used by: {itemTitles.join(", ")}</>
-            ) : (
-              <span className="muted">Not assigned to a program item</span>
-            )}
+            {file.current.uploadedByName ? ` by ${file.current.uploadedByName}` : ""}
+            {" · "}
+            {itemTitles.length ? <span className="text-2">Used by {itemTitles.join(", ")}</span> : <span>Not assigned to a program item</span>}
           </div>
           {activeDevices.length > 0 && (
-            <div className="row small" style={{ gap: 6 }}>
-              <span className={syncedCurrent === activeDevices.length ? "early" : "late"}>
-                On {syncedCurrent}/{activeDevices.length} presentation computer{activeDevices.length === 1 ? "" : "s"}
-              </span>
+            <div className="sync-pills">
               {activeDevices.map((d) => {
                 const s = file.sync.find((x) => x.deviceId === d.id);
                 const label = !s ? "not synced" : !s.isCurrent ? `outdated (v${s.version})` : s.status;
-                const cls = s?.isCurrent && s.status === "synced" ? "s-completed" : s ? "s-delayed" : "s-pending";
+                const cls = s?.isCurrent && s.status === "synced" ? "badge-ok" : s ? "badge-warn" : "s-pending";
                 return (
                   <span key={d.id} className={`badge ${cls}`} title={s?.error ?? undefined}>
                     {d.name}: {label}
                   </span>
                 );
               })}
+              <span className={`xsmall ${syncedCurrent === activeDevices.length ? "early" : "late"}`}>
+                On {syncedCurrent}/{activeDevices.length} presentation computer{activeDevices.length === 1 ? "" : "s"}
+              </span>
             </div>
           )}
         </div>
-        <div className="item-actions">
-          <a className="btn btn-sm btn-ghost" href={`/api/files/${file.id}/content`}>
-            Download
+        <div className="file-actions">
+          <a className="btn btn-sm btn-ghost btn-icon" href={`/api/files/${file.id}/content`} aria-label={`Download ${file.displayName}`} title="Download">
+            <Download />
           </a>
-          <button className="btn-sm btn-ghost" onClick={toggleVersions}>
-            {showVersions ? "Hide versions" : "Versions"}
-          </button>
+          <Menu
+            label={`More actions for ${file.displayName}`}
+            items={[
+              { label: showVersions ? "Hide versions" : "Version history", icon: <History />, onSelect: () => void toggleVersions() },
+              !readOnly && (isLink ? { label: "Change address", icon: <Link2 />, onSelect: () => void changeUrl() } : { label: "Upload new version", icon: <FilePlus2 />, onSelect: () => versionInput.current?.click() }),
+              !readOnly && { label: "Rename", icon: <Pencil />, onSelect: () => void rename() },
+              !readOnly && { label: "Delete", icon: <Trash2 />, danger: true, separated: true, onSelect: () => void remove() },
+            ]}
+          />
           {!readOnly && (
-            <>
-              {isLink ? (
-                <button className="btn-sm" onClick={changeUrl}>
-                  Change URL
-                </button>
-              ) : (
-                <button className="btn-sm" onClick={() => versionInput.current?.click()}>
-                  New version
-                </button>
-              )}
-              <button className="btn-sm btn-ghost" onClick={rename}>
-                Rename
-              </button>
-              <button className="btn-sm btn-danger" onClick={remove}>
-                Delete
-              </button>
-              <input
-                ref={versionInput}
-                type="file"
-                hidden
-                accept={ACCEPT}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) onNewVersion(f);
-                  e.target.value = "";
-                }}
-              />
-            </>
+            <input
+              ref={versionInput}
+              type="file"
+              hidden
+              accept={ACCEPT}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onNewVersion(f);
+                e.target.value = "";
+              }}
+            />
           )}
         </div>
       </div>
       {showVersions && versions && (
-        <table className="small">
-          <thead>
-            <tr>
-              <th>Version</th>
-              <th>Original name</th>
-              <th>Size</th>
-              <th>Uploaded</th>
-              <th>SHA-256</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {versions.map((v) => (
-              <tr key={v.version}>
-                <td>v{v.version}{v.version === file.currentVersion ? " (current)" : ""}</td>
-                <td>{v.originalName}</td>
-                <td>{fmtBytes(v.sizeBytes)}</td>
-                <td>
-                  {fmtDateTime(v.uploadedAt)}
-                  {v.uploadedByName ? ` · ${v.uploadedByName}` : ""}
-                </td>
-                <td className="mono">{v.sha256.slice(0, 16)}…</td>
-                <td>
-                  <a href={`/api/files/${file.id}/content?version=${v.version}`}>Download</a>
-                </td>
+        <div className="versions">
+          <table>
+            <thead>
+              <tr>
+                <th>Version</th>
+                <th>Original name</th>
+                <th>Size</th>
+                <th>Uploaded</th>
+                <th>SHA-256</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {versions.map((v) => (
+                <tr key={v.version}>
+                  <td className="cell-strong">
+                    v{v.version}
+                    {v.version === file.currentVersion ? <span className="muted"> · current</span> : ""}
+                  </td>
+                  <td>{v.originalName}</td>
+                  <td>{fmtBytes(v.sizeBytes)}</td>
+                  <td>
+                    {fmtDateTime(v.uploadedAt)}
+                    {v.uploadedByName ? ` · ${v.uploadedByName}` : ""}
+                  </td>
+                  <td className="code muted">{v.sha256.slice(0, 16)}…</td>
+                  <td>
+                    <a href={`/api/files/${file.id}/content?version=${v.version}`}>Download</a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );
 }
 
-function AddLinkForm({ eventId, onAdded }: { eventId: string; onAdded: () => Promise<void> }) {
+/** Adds a web link (shown live in the presentation window; needs internet at the venue). */
+function AddLinkButton({ eventId, onAdded }: { eventId: string; onAdded: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDialogElement>(null);
 
-  if (!open) {
-    return (
-      <div>
-        <button className="btn-sm" onClick={() => setOpen(true)}>
-          + Add web link
-        </button>
-      </div>
-    );
-  }
+  const show = () => {
+    setOpen(true);
+    setError(null);
+    ref.current?.showModal();
+  };
+  const close = () => {
+    ref.current?.close();
+    setOpen(false);
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -343,7 +356,7 @@ function AddLinkForm({ eventId, onAdded }: { eventId: string; onAdded: () => Pro
       await api(`/api/events/${eventId}/links`, { body: { title, url } });
       setTitle("");
       setUrl("");
-      setOpen(false);
+      close();
       await onAdded();
     } catch (err) {
       setError(errorMessage(err));
@@ -353,24 +366,45 @@ function AddLinkForm({ eventId, onAdded }: { eventId: string; onAdded: () => Pro
   }
 
   return (
-    <form className="card stack" onSubmit={submit}>
-      <h3>Add a web link</h3>
-      <p className="muted small">Shown live in the presentation window. Requires internet at the venue during the event.</p>
-      {error && <div className="error">{error}</div>}
-      <fieldset disabled={busy} className="row" style={{ border: 0, padding: 0, margin: 0, alignItems: "flex-end" }}>
-        <label style={{ minWidth: 180 }}>
-          Title
-          <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Live poll" />
-        </label>
-        <label className="grow" style={{ minWidth: 240 }}>
-          Address
-          <input required type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
-        </label>
-        <button className="btn-primary">Add link</button>
-        <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>
-          Cancel
-        </button>
-      </fieldset>
-    </form>
+    <>
+      <button onClick={show}>
+        <Link2 />
+        Add web link
+      </button>
+      <dialog ref={ref} className="dialog" onClose={() => setOpen(false)}>
+        {open && (
+          <form onSubmit={submit}>
+            <div className="dialog-body">
+              <h3>Add a web link</h3>
+              <p className="muted small">Shown live in the presentation window. Needs internet at the venue during the event.</p>
+              {error && (
+                <div className="error">
+                  <AlertCircle />
+                  <span>{error}</span>
+                </div>
+              )}
+              <fieldset disabled={busy} className="stack">
+                <label>
+                  Title
+                  <input autoFocus required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Live poll" />
+                </label>
+                <label>
+                  Address
+                  <input required type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
+                </label>
+              </fieldset>
+            </div>
+            <div className="dialog-actions">
+              <button type="button" className="btn-ghost" onClick={close}>
+                Cancel
+              </button>
+              <button className="btn-primary" disabled={busy}>
+                Add link
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
+    </>
   );
 }

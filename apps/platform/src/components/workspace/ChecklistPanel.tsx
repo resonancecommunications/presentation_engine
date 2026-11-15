@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ListChecks, Plus, X } from "lucide-react";
+import { confirmDialog } from "@/components/ui";
 import { CHECKLIST_SECTION_LABELS, CHECKLIST_SECTIONS, type ChecklistSection } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { syncEngine } from "@/lib/offline/sync";
@@ -60,18 +62,28 @@ export function ChecklistPanel({
   const done = items.filter(isDone).length;
 
   return (
-    <div className="stack" style={{ maxWidth: 820 }}>
+    <div className="stack-lg" style={{ maxWidth: 840 }}>
       <div className="spread">
-        <span className="muted">
-          {items.length ? `${done} of ${items.length} done` : "No checklist yet."}
-        </span>
+        {items.length ? (
+          <div className="row grow" style={{ maxWidth: 360 }}>
+            <span className="small strong">
+              {done} of {items.length} done
+            </span>
+            <div className="progress ok grow">
+              <div style={{ width: `${(done / items.length) * 100}%` }} />
+            </div>
+          </div>
+        ) : (
+          <span className="muted">No checklist yet. Start from the standard list or add your own items.</span>
+        )}
         {!readOnly && !offline && (
           <button
             className="btn-sm"
             disabled={busy !== null}
             onClick={() => run("defaults", () => api(`/api/events/${eventId}/checklist/defaults`, { method: "POST" }))}
           >
-            + Add starter checklist
+            <Plus />
+            Add starter checklist
           </button>
         )}
       </div>
@@ -80,8 +92,14 @@ export function ChecklistPanel({
         const rows = items.filter((i) => i.section === sec);
         if (!rows.length) return null;
         return (
-          <div key={sec} className="card">
-            <h3>{CHECKLIST_SECTION_LABELS[sec]}</h3>
+          <div key={sec} className="card check-section">
+            <h3>
+              <ListChecks className="card-title-icon" />
+              {CHECKLIST_SECTION_LABELS[sec]}
+              <span className="tab-count">
+                {rows.filter(isDone).length}/{rows.length}
+              </span>
+            </h3>
             {rows.map((i) => (
               <div key={i.id} className={`check-row ${isDone(i) ? "done" : ""}`}>
                 <input
@@ -101,11 +119,14 @@ export function ChecklistPanel({
                 </div>
                 {!readOnly && !offline && (
                   <button
-                    className="btn-sm btn-ghost"
+                    className="btn-sm btn-ghost btn-icon remove"
                     aria-label={`Remove ${i.title}`}
-                    onClick={() => confirm(`Remove "${i.title}"?`) && run(i.id, () => api(`/api/events/${eventId}/checklist/${i.id}`, { method: "DELETE" }))}
+                    onClick={async () => {
+                      if (await confirmDialog({ title: `Remove “${i.title}”?`, confirmLabel: "Remove", danger: true }))
+                        void run(i.id, () => api(`/api/events/${eventId}/checklist/${i.id}`, { method: "DELETE" }));
+                    }}
                   >
-                    ✕
+                    <X />
                   </button>
                 )}
               </div>
@@ -116,8 +137,7 @@ export function ChecklistPanel({
 
       {!readOnly && !offline && (
         <form
-          className="card row"
-          style={{ alignItems: "flex-end" }}
+          className="card add-row"
           onSubmit={(e) => {
             e.preventDefault();
             if (!title.trim()) return;
@@ -142,6 +162,7 @@ export function ChecklistPanel({
             </select>
           </label>
           <button className="btn-primary" disabled={busy !== null}>
+            <Plus />
             Add
           </button>
         </form>

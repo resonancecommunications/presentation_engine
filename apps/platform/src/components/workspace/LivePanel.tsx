@@ -1,7 +1,31 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { applyTimer, FILE_CATEGORY_LABELS, formatTimer, timerRemainingMs, type Command, type TimelineSummary, type TimerState } from "@resonance/shared";
+import {
+  AlertTriangle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Eye,
+  EyeOff,
+  ListChecks,
+  Monitor,
+  Pause,
+  Play,
+  Rewind,
+  FastForward,
+  RotateCcw,
+  RotateCw,
+  Square,
+  SquareStack,
+  Timer as TimerIcon,
+  Undo2,
+  X,
+  ExternalLink,
+  Circle,
+} from "lucide-react";
+import { applyTimer, FILE_CATEGORY_LABELS, formatTimer, timerRemainingMs, type Command, type FileCategory, type TimelineSummary, type TimerState } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDelta, fmtTime } from "@/lib/format";
 import { presentCommand } from "@/lib/presenter";
@@ -10,6 +34,7 @@ import { ReadinessPanel } from "./ReadinessPanel";
 import { syncEngine } from "@/lib/offline/sync";
 import { RemarksEditor } from "@/components/RemarksEditor";
 import { Timeline } from "./Timeline";
+import { FileIcon } from "@/components/fileIcons";
 
 const AUTO_SHOW_KEY = "resonance.autoShowFirstFile";
 const DEVICE_POLL_MS = 3000;
@@ -141,20 +166,22 @@ export function LivePanel({
     const list = item.fileIds.map((id) => fileById.get(id)).filter((f): f is FileRow => !!f);
     if (!list.length) return <div className="muted small">No files for this item.</div>;
     return (
-      <div className="row" style={{ gap: 6 }}>
+      <div className="file-btns">
         {list.map((f) => {
           const onScreen = showing?.fileId ? showing.fileId === f.id : showing?.name === f.displayName;
           return (
             <button
               key={f.id}
-              className={`btn-sm ${onScreen ? "btn-ok" : ""}`}
+              className={`file-btn ${onScreen ? "on-screen" : ""}`}
               disabled={!canPresent || busy !== null}
               title={canPresent ? `Show on ${device?.name}` : "Presentation computer not connected to the platform"}
               onClick={() => show(item, f)}
             >
-              {onScreen ? "● " : "▶ "}
-              {f.displayName}
-              <span className="muted small"> · {FILE_CATEGORY_LABELS[f.category]}</span>
+              <span className="ficon">{onScreen ? <Monitor /> : <FileIcon category={f.category} />}</span>
+              <span className="fname">
+                <strong className="truncate">{f.displayName}</strong>
+                <span>{onScreen ? "On screen" : FILE_CATEGORY_LABELS[f.category]}</span>
+              </span>
             </button>
           );
         })}
@@ -167,214 +194,249 @@ export function LivePanel({
 
   const notReady = event.status === "draft" || event.status === "in_preparation";
 
+  const timer = device?.lastStatus?.timer;
+  const screenText = holding
+    ? `Holding screen${device?.lastStatus?.holding?.message ? ` — “${device.lastStatus.holding.message}”` : ""}`
+    : showing
+      ? `${showing.name}${showing.pageCount ? ` · ${showing.page}/${showing.pageCount}` : ""}${showing.category === "video" || showing.category === "audio" ? ` · ${showing.playback}` : ""}`
+      : device?.lastStatus?.display?.connected
+        ? "Event screen (nothing open)"
+        : "Display not running";
+
   return (
-    <div className="stack">
+    <div className="stack-lg">
       {notReady && (
         <div className="notice" role="alert" data-testid="not-ready-warning">
-          <strong>This event is not marked Ready</strong> (status: {event.status === "draft" ? "Draft" : "In preparation"}).
-          {current
-            ? " Program items are running, but the event is not Live."
-            : " Starting a program item will not take the event Live."}{" "}
-          Use {event.status === "draft" ? "“Start preparation”, then “Mark ready”" : "“Mark ready”"} at the top of the page before the event
-          begins.
+          <AlertTriangle />
+          <span>
+            <strong>This event is not marked Ready</strong> (status: {event.status === "draft" ? "Draft" : "In preparation"}).
+            {current ? " Program items are running, but the event is not Live." : " Starting a program item will not take the event Live."} Use{" "}
+            {event.status === "draft" ? "“Start preparation”, then “Mark ready”" : "“Mark ready”"} at the top of the page before the event begins.
+          </span>
         </div>
       )}
-    <div className="live-grid">
-      <div className="stack">
-        {/* current item */}
-        <div className="card stack" style={{ gap: 10, borderColor: current ? "var(--live)" : undefined }}>
-          <div className="spread">
-            <span className="muted small">NOW</span>
-            {tCurrent && (
-              <span className={`small mono ${tCurrent.isOverrunning ? "late" : ""}`}>
-                Started {fmtTime(current?.actualStart)} {tCurrent.startVarianceMinutes ? `(${fmtDelta(tCurrent.startVarianceMinutes)})` : ""} ·{" "}
-                {tCurrent.isOverrunning ? "overrunning" : `ends ~${fmtTime(tCurrent.projectedEnd)}`}
-              </span>
-            )}
-          </div>
-          {current ? (
-            <>
-              <h2 style={{ margin: 0 }}>{current.title}</h2>
-              {fileButtons(current)}
-              {!readOnly && <RemarksEditor eventId={event.id} itemId={current.id} value={current.remarks} label="Remarks" onError={onError} />}
-            </>
-          ) : (
-            <div className="muted">{next ? "Nothing running yet." : "Program finished."}</div>
-          )}
-          {!readOnly && (
-            <div className="stack" style={{ gap: 6 }}>
-              {next ? (
-                <button className="btn-primary big-btn" disabled={busy !== null} onClick={() => void startItem(next)}>
-                  {current ? "✓ Complete & start next: " : "▶ Start: "}
-                  {next.title}
-                </button>
-              ) : (
-                current && (
-                  <button className="btn-ok big-btn" disabled={busy !== null} onClick={() => void completeCurrent()}>
-                    ✓ Complete “{current.title}”
-                  </button>
-                )
-              )}
-              <label className="row small" style={{ flexDirection: "row", gap: 8 }}>
-                <input
-                  type="checkbox"
-                  style={{ width: 20, height: 20, minHeight: 0 }}
-                  checked={autoShow}
-                  onChange={(e) => {
-                    setAutoShow(e.target.checked);
-                    savePref(AUTO_SHOW_KEY, e.target.checked ? "1" : "0");
-                  }}
-                />
-                Show the item&apos;s first file on screen when starting it
-              </label>
-            </div>
-          )}
-        </div>
-
-        {/* next item */}
-        {next && (
-          <div className="card stack" style={{ gap: 8 }}>
+      <div className="live-grid">
+        <div className="col">
+          {/* current item */}
+          <div className={`card now-card stack ${current ? "running" : ""}`}>
             <div className="spread">
-              <span className="muted small">NEXT</span>
-              {tNext && (
-                <span className={`small mono ${tNext.projectedDelayMinutes ? "late" : ""}`}>
-                  {fmtTime(tNext.projectedStart)} {tNext.projectedDelayMinutes ? `(${fmtDelta(tNext.projectedDelayMinutes)})` : ""}
+              <span className={`badge ${current ? "badge-live" : "no-dot"}`}>Now</span>
+              {tCurrent && (
+                <span className={`timing mono ${tCurrent.isOverrunning ? "late" : ""}`}>
+                  <span>
+                    <Clock />
+                    Started {fmtTime(current?.actualStart)}
+                    {tCurrent.startVarianceMinutes ? ` (${fmtDelta(tCurrent.startVarianceMinutes)})` : ""}
+                  </span>
+                  <span>{tCurrent.isOverrunning ? "Overrunning" : `ends ~${fmtTime(tCurrent.projectedEnd)}`}</span>
                 </span>
               )}
             </div>
-            <h3 style={{ margin: 0 }}>{next.title}</h3>
-            {fileButtons(next)}
-          </div>
-        )}
-
-        <div className="card">
-          <div className="spread" style={{ marginBottom: 8 }}>
-            <h3 style={{ margin: 0 }}>Timeline</h3>
-            <button className="btn-sm btn-ghost" onClick={() => onNavigate("program")}>
-              Edit program
-            </button>
-          </div>
-          <Timeline items={items} timeline={timeline} now={now} onSelect={() => onNavigate("program")} />
-        </div>
-      </div>
-
-      <div className="stack">
-        {/* presenter */}
-        <div className={`card stack ${holding ? "holding-on" : ""}`} style={{ gap: 10 }}>
-          <div className="spread">
-            <h3 style={{ margin: 0 }}>Presentation</h3>
-            {active.length > 1 && (
-              <select value={device?.id ?? ""} onChange={(e) => setDeviceId(e.target.value)} aria-label="Presentation computer">
-                {active.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+            {current ? (
+              <>
+                <h2>{current.title}</h2>
+                {fileButtons(current)}
+                {!readOnly && <RemarksEditor eventId={event.id} itemId={current.id} value={current.remarks} label="Remarks" onError={onError} />}
+              </>
+            ) : (
+              <div className="muted">{next ? "Nothing is running yet." : "The program has finished."}</div>
+            )}
+            {!readOnly && (
+              <div className="stack-sm">
+                {next ? (
+                  <button className="btn-primary btn-lg btn-block" disabled={busy !== null} onClick={() => void startItem(next)}>
+                    {current ? <Check /> : <Play />}
+                    {current ? "Complete & start next: " : "Start: "}
+                    {next.title}
+                  </button>
+                ) : (
+                  current && (
+                    <button className="btn-ok btn-lg btn-block" disabled={busy !== null} onClick={() => void completeCurrent()}>
+                      <Check />
+                      Complete “{current.title}”
+                    </button>
+                  )
+                )}
+                <label className="check-label small">
+                  <input
+                    type="checkbox"
+                    checked={autoShow}
+                    onChange={(e) => {
+                      setAutoShow(e.target.checked);
+                      savePref(AUTO_SHOW_KEY, e.target.checked ? "1" : "0");
+                    }}
+                  />
+                  Show the item&apos;s first file on screen when starting it
+                </label>
+              </div>
             )}
           </div>
-          {!device ? (
-            <div className="muted small">
-              No presentation computer assigned.{" "}
-              <button className="btn-sm btn-ghost" onClick={() => onNavigate("presentation")}>
-                Assign one
+
+          {/* next item */}
+          {next && (
+            <div className="card stack">
+              <div className="spread">
+                <span className="badge badge-info">Next</span>
+                {tNext && (
+                  <span className={`timing mono ${tNext.projectedDelayMinutes ? "late" : ""}`}>
+                    <span>
+                      <Clock />
+                      {fmtTime(tNext.projectedStart)}
+                      {tNext.projectedDelayMinutes ? ` (${fmtDelta(tNext.projectedDelayMinutes)})` : ""}
+                    </span>
+                  </span>
+                )}
+              </div>
+              <h3>{next.title}</h3>
+              {fileButtons(next)}
+            </div>
+          )}
+
+          <div className="card stack">
+            <div className="card-head">
+              <h3>Timeline</h3>
+              <button className="btn-sm btn-ghost" onClick={() => onNavigate("program")}>
+                Edit program
+                <ChevronRight />
               </button>
             </div>
-          ) : (
-            <>
-              <div className="small">
-                <span className={`badge ${device.relayConnected ? "s-completed" : device.online ? "s-delayed" : "s-pending"}`}>
-                  {device.relayConnected ? "Connected" : device.online ? "Online (no remote control)" : "Offline"}
-                </span>{" "}
-                {device.name}
-              </div>
-              <div>
-                <div className="muted small">On screen</div>
-                <div className="item-title">
-                  {holding
-                    ? `Holding screen${device.lastStatus?.holding?.message ? ` — “${device.lastStatus.holding.message}”` : ""}`
-                    : showing
-                      ? `${showing.name}${showing.pageCount ? ` · ${showing.page}/${showing.pageCount}` : ""}${showing.category === "video" || showing.category === "audio" ? ` · ${showing.playback}` : ""}`
-                      : device.lastStatus?.display?.connected
-                        ? "Event screen (nothing open)"
-                        : "Display not running"}
-                </div>
-              </div>
-              {canPresent ? (
-                <>
-                  <Transport
-                    category={showing?.category ?? null}
-                    playing={showing?.playback === "playing"}
-                    disabled={busy !== null}
-                    send={(key, command) => void send(key, command)}
-                  />
-                  {holding ? (
-                    <button className="btn-ok big-btn" disabled={busy !== null} onClick={() => send("return", { type: "RETURN_TO_EVENT" })}>
-                      Return to event
-                    </button>
-                  ) : (
-                    <div className="stack" style={{ gap: 6 }}>
-                      <input value={holdMsg} maxLength={200} placeholder="Holding message (optional)" onChange={(e) => setHoldMsg(e.target.value)} />
-                      <button
-                        className="big-btn"
-                        style={{ background: "var(--danger)", borderColor: "var(--danger)", color: "#fff" }}
-                        disabled={busy !== null}
-                        onClick={() => send("hold", { type: "SHOW_HOLDING_SCREEN", message: holdMsg.trim() || undefined })}
-                      >
-                        SHOW HOLDING SCREEN
-                      </button>
-                    </div>
-                  )}
-                  {device.lastStatus?.timer && (
-                    <StageTimer timer={device.lastStatus.timer} disabled={busy !== null} send={(key, command) => send(key, command)} />
-                  )}
-                </>
-              ) : (
-                <div className="notice small">
-                  Remote control through the platform is unavailable right now. Use live control on the venue network:
-                  <div className="row" style={{ marginTop: 6 }}>
-                    {(device.controlUrls ?? []).map((u) => (
-                      <a key={u} className="btn btn-sm" href={u} target="_blank" rel="noreferrer">
-                        Open live control · {new URL(u).host}
-                      </a>
-                    ))}
-                    {!device.controlUrls?.length && <span>(address shown on the presentation computer)</span>}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
+            <Timeline items={items} timeline={timeline} now={now} onSelect={() => onNavigate("program")} />
+          </div>
         </div>
 
-        {!offline && <ReadinessPanel eventId={event.id} compact onError={onError} />}
-
-        <div className="card stack" style={{ gap: 8 }}>
-          <div className="spread">
-            <h3 style={{ margin: 0 }}>Checklist</h3>
-            <button className="btn-sm btn-ghost" onClick={() => onNavigate("checklist")}>
-              Open
-            </button>
-          </div>
-          {checklist.length ? (
-            <>
-              <div className="progress">
-                <div style={{ width: `${(doneCount / checklist.length) * 100}%`, background: "color-mix(in srgb, var(--ok) 55%, transparent)" }} />
-                <span className="small">
-                  {doneCount}/{checklist.length} done
-                </span>
+        <div className="col">
+          {/* presentation screen */}
+          <div className="card stack">
+            <div className="card-head">
+              <h3>
+                <Monitor className="card-title-icon" /> Screen
+              </h3>
+              {active.length > 1 ? (
+                <select style={{ width: "auto", minHeight: 34 }} value={device?.id ?? ""} onChange={(e) => setDeviceId(e.target.value)} aria-label="Presentation computer">
+                  {active.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              ) : device ? (
+                <span className="muted small truncate">{device.name}</span>
+              ) : null}
+            </div>
+            {!device ? (
+              <div className="empty" style={{ padding: "20px 10px" }}>
+                <Monitor />
+                <span>No presentation computer is assigned.</span>
+                <button className="btn-sm" onClick={() => onNavigate("presentation")}>
+                  Assign one
+                </button>
               </div>
-              {nextChecks.map((c) => (
-                <div key={c.id} className="small muted">
-                  ☐ {c.title}
+            ) : (
+              <>
+                <div className={`monitor ${!device.online ? "off" : holding ? "holding" : !device.lastStatus?.display?.connected ? "off" : ""}`}>
+                  <span className="tag">
+                    <span className={`dot ${device.relayConnected ? "on" : device.online ? "warn" : "off"}`} />
+                    {holding ? "Holding" : device.relayConnected ? "Live" : device.online ? "No remote" : "Offline"}
+                  </span>
+                  {timer?.visible && <span className="monitor-timer">{formatTimer(timerRemainingMs(timer, Date.now()))}</span>}
+                  <div className="item-title">{screenText}</div>
+                  {!device.online ? (
+                    <div className="sub">Last known · the computer is offline</div>
+                  ) : (
+                    showing && !holding && <div className="sub">{FILE_CATEGORY_LABELS[showing.category as FileCategory] ?? showing.category}</div>
+                  )}
                 </div>
-              ))}
-            </>
-          ) : (
-            <span className="muted small">No checklist yet.</span>
-          )}
+                <div className="spread small">
+                  <span className={`badge ${device.relayConnected ? "badge-ok" : device.online ? "badge-warn" : "s-pending"}`}>
+                    {device.relayConnected ? "Connected" : device.online ? "Online (no remote control)" : "Offline"}
+                  </span>
+                </div>
+                {canPresent ? (
+                  <>
+                    <Transport
+                      category={showing?.category ?? null}
+                      playing={showing?.playback === "playing"}
+                      disabled={busy !== null}
+                      send={(key, command) => void send(key, command)}
+                    />
+                    {holding ? (
+                      <button className="btn-ok btn-lg btn-block" disabled={busy !== null} onClick={() => send("return", { type: "RETURN_TO_EVENT" })}>
+                        <Undo2 />
+                        Return to event
+                      </button>
+                    ) : (
+                      <div className="holding-row">
+                        <input value={holdMsg} maxLength={200} placeholder="Holding message (optional)" onChange={(e) => setHoldMsg(e.target.value)} />
+                        <button
+                          className="btn-danger"
+                          disabled={busy !== null}
+                          onClick={() => send("hold", { type: "SHOW_HOLDING_SCREEN", message: holdMsg.trim() || undefined })}
+                        >
+                          <SquareStack />
+                          Show holding screen
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="notice">
+                    <AlertTriangle />
+                    <div className="alert-body stack-sm">
+                      <span>Remote control through the platform is unavailable right now. Use live control on the venue network.</span>
+                      <div className="row">
+                        {(device.controlUrls ?? []).map((u) => (
+                          <a key={u} className="btn btn-sm" href={u} target="_blank" rel="noreferrer">
+                            <ExternalLink />
+                            Open live control · {new URL(u).host}
+                          </a>
+                        ))}
+                        {!device.controlUrls?.length && <span>(address shown on the presentation computer)</span>}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {canPresent && timer && <StageTimer timer={timer} disabled={busy !== null} send={(key, command) => send(key, command)} />}
+
+          {!offline && <ReadinessPanel eventId={event.id} compact onError={onError} />}
+
+          <div className="card stack">
+            <div className="card-head">
+              <h3>
+                <ListChecks className="card-title-icon" /> Checklist
+              </h3>
+              <button className="btn-sm btn-ghost" onClick={() => onNavigate("checklist")}>
+                Open
+                <ChevronRight />
+              </button>
+            </div>
+            {checklist.length ? (
+              <>
+                <div className="spread small">
+                  <span className="text-2">
+                    {doneCount} of {checklist.length} done
+                  </span>
+                  <span className="muted">{Math.round((doneCount / checklist.length) * 100)}%</span>
+                </div>
+                <div className="progress ok">
+                  <div style={{ width: `${(doneCount / checklist.length) * 100}%` }} />
+                </div>
+                {nextChecks.map((c) => (
+                  <div key={c.id} className="check-preview">
+                    <Circle />
+                    {c.title}
+                  </div>
+                ))}
+              </>
+            ) : (
+              <span className="muted small">No checklist yet.</span>
+            )}
+          </div>
         </div>
       </div>
-    </div>
     </div>
   );
 }
@@ -405,57 +467,75 @@ function StageTimer({ timer, disabled, send }: { timer: TimerState; disabled: bo
     });
   };
   return (
-    <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--border)", paddingTop: 10 }}>
-      <div className="spread">
-        <span className="muted small">Stage timer{t.label ? ` · ${t.label}` : ""}</span>
-        <span className={`badge ${t.visible ? "s-in_progress" : "s-pending"}`}>{t.visible ? "On the projector" : "Hidden"}</span>
+    <div className="card stack">
+      <div className="card-head">
+        <h3>
+          <TimerIcon className="card-title-icon" /> Stage timer
+        </h3>
+        <span className={`badge ${t.visible ? "badge-live" : "no-dot"}`}>{t.visible ? "On the projector" : "Hidden"}</span>
       </div>
-      <div className="spread" style={{ alignItems: "baseline" }}>
-        <span style={{ fontSize: 34, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: ms <= -1000 ? "var(--danger)" : ms <= 60_000 ? "var(--warn)" : undefined }}>
-          {formatTimer(ms)}
-        </span>
+      <div className="spread" style={{ alignItems: "flex-end" }}>
+        <div>
+          {t.label && <div className="muted small">{t.label}</div>}
+          <div className={`timer-digits ${ms <= -1000 ? "over" : ms <= 60_000 ? "ending" : ""}`}>{formatTimer(ms)}</div>
+        </div>
         <span className="muted small">{t.running ? (ms <= -1000 ? "Over time" : "Running") : "Stopped"}</span>
       </div>
-      <div className="row">
+      <div className="grid-4">
         {t.running ? (
-          <button className="btn-sm" disabled={disabled} onClick={() => run("PAUSE")}>⏸ Pause</button>
+          <button disabled={disabled} onClick={() => run("PAUSE")}>
+            <Pause /> Pause
+          </button>
         ) : (
-          <button className="btn-sm btn-primary" disabled={disabled} onClick={() => run("START")}>▶ Start</button>
+          <button className="btn-primary" disabled={disabled} onClick={() => run("START")}>
+            <Play /> Start
+          </button>
         )}
-        <button className="btn-sm" disabled={disabled} onClick={() => run("RESET")}>↺ Reset</button>
-        <button className="btn-sm" disabled={disabled} onClick={() => run("ADJUST", { seconds: -60 })}>−1 min</button>
-        <button className="btn-sm" disabled={disabled} onClick={() => run("ADJUST", { seconds: 60 })}>+1 min</button>
+        <button disabled={disabled} onClick={() => run("RESET")}>
+          <RotateCcw /> Reset
+        </button>
+        <button disabled={disabled} onClick={() => run("ADJUST", { seconds: -60 })}>
+          −1 min
+        </button>
+        <button disabled={disabled} onClick={() => run("ADJUST", { seconds: 60 })}>
+          +1 min
+        </button>
       </div>
-      <div className="row">
+      <div className="chips-row">
         {[5, 10, 15, 30].map((m) => (
-          <button key={m} className="btn-sm" disabled={disabled} onClick={() => run("SET", { seconds: m * 60 })}>
+          <button key={m} className={`btn-sm ${t.durationSeconds === m * 60 ? "is-active" : ""}`} disabled={disabled} onClick={() => run("SET", { seconds: m * 60 })}>
             {m} min
           </button>
         ))}
-        <span className="row" style={{ flexWrap: "nowrap", gap: 6 }}>
-          <input value={minutes} inputMode="decimal" placeholder="Min" aria-label="Timer length in minutes" style={{ width: 64 }} onChange={(e) => setMinutes(e.target.value)} />
-          <button
-            className="btn-sm"
-            disabled={disabled || !(customMinutes > 0)}
-            onClick={() => {
-              run("SET", { seconds: Math.min(24 * 3600, Math.max(1, Math.round(customMinutes * 60))) });
-              setMinutes("");
-            }}
-          >
-            Set
-          </button>
-        </span>
+        <input className="min-input" value={minutes} inputMode="decimal" placeholder="Min" aria-label="Timer length in minutes" onChange={(e) => setMinutes(e.target.value)} />
+        <button
+          className="btn-sm"
+          disabled={disabled || !(customMinutes > 0)}
+          onClick={() => {
+            run("SET", { seconds: Math.min(24 * 3600, Math.max(1, Math.round(customMinutes * 60))) });
+            setMinutes("");
+          }}
+        >
+          Set
+        </button>
       </div>
-      <div className="row">
+      <div className="spread">
         {t.visible ? (
-          <button className="btn-sm" disabled={disabled} onClick={() => run("HIDE")}>Hide from projector</button>
+          <button disabled={disabled} onClick={() => run("HIDE")}>
+            <EyeOff /> Hide from projector
+          </button>
         ) : (
-          <button className="btn-sm btn-ok" disabled={disabled} onClick={() => run("SHOW")}>Show on projector</button>
+          <button className="btn-dark" disabled={disabled} onClick={() => run("SHOW")}>
+            <Eye /> Show on projector
+          </button>
         )}
-        <select value={t.style} disabled={disabled} aria-label="Timer style" onChange={(e) => run("UPDATE", { style: e.target.value as TimerState["style"] })}>
-          <option value="corner">Corner</option>
-          <option value="full">Full screen</option>
-        </select>
+        <div className="seg" role="group" aria-label="Timer style">
+          {(["corner", "full"] as const).map((style) => (
+            <button key={style} aria-pressed={t.style === style} disabled={disabled} onClick={() => run("UPDATE", { style })}>
+              {style === "corner" ? "Corner" : "Full screen"}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -473,36 +553,38 @@ function Transport({
   disabled: boolean;
   send: (key: string, command: Command) => void;
 }) {
-  const b = (key: string, label: string, command: Command, cls = "") => (
+  const b = (key: string, label: string, icon: React.ReactNode, command: Command, cls = "", iconAfter = false) => (
     <button key={key} className={cls} disabled={disabled} onClick={() => send(key, command)}>
+      {!iconAfter && icon}
       {label}
+      {iconAfter && icon}
     </button>
   );
   const buttons: React.ReactNode[] = [];
   if (category === "video" || category === "audio") {
     buttons.push(
-      b("prev", "⏮ −10 s", { type: "PREVIOUS" }),
-      playing ? b("pause", "⏸ Pause", { type: "PAUSE" }, "btn-primary") : b("play", "▶ Play", { type: "PLAY" }, "btn-primary"),
-      b("stop", "⏹ Stop", { type: "STOP" }),
-      b("next", "+10 s ⏭", { type: "NEXT" }),
+      b("prev", "10 s", <Rewind />, { type: "PREVIOUS" }),
+      playing ? b("pause", "Pause", <Pause />, { type: "PAUSE" }, "btn-primary") : b("play", "Play", <Play />, { type: "PLAY" }, "btn-primary"),
+      b("stop", "Stop", <Square />, { type: "STOP" }),
+      b("next", "10 s", <FastForward />, { type: "NEXT" }, "", true),
     );
   } else if (category === "image") {
     buttons.push(
-      b("prev", "◀ Prev", { type: "PREVIOUS" }),
-      b("next", "Next ▶", { type: "NEXT" }, "btn-primary"),
-      playing ? b("pause", "⏸ Slideshow", { type: "PAUSE" }) : b("play", "▶ Slideshow", { type: "PLAY" }),
+      b("prev", "Prev", <ChevronLeft />, { type: "PREVIOUS" }),
+      b("next", "Next", <ChevronRight />, { type: "NEXT" }, "btn-primary", true),
+      playing ? b("pause", "Slideshow", <Pause />, { type: "PAUSE" }) : b("play", "Slideshow", <Play />, { type: "PLAY" }),
     );
   } else if (category === "web_content") {
-    buttons.push(b("prev", "◀ Back / up", { type: "PREVIOUS" }), b("next", "Next / down ▶", { type: "NEXT" }, "btn-primary"), b("reload", "⟲ Reload", { type: "STOP" }));
+    buttons.push(
+      b("prev", "Back / up", <ChevronLeft />, { type: "PREVIOUS" }),
+      b("next", "Next / down", <ChevronRight />, { type: "NEXT" }, "btn-primary", true),
+      b("reload", "Reload", <RotateCw />, { type: "STOP" }),
+    );
   } else if (category) {
     // presentations and PDFs
-    buttons.push(b("prev", "◀ Prev", { type: "PREVIOUS" }), b("next", "Next ▶", { type: "NEXT" }, "btn-primary"));
+    buttons.push(b("prev", "Prev", <ChevronLeft />, { type: "PREVIOUS" }), b("next", "Next", <ChevronRight />, { type: "NEXT" }, "btn-primary", true));
   }
-  if (category) buttons.push(b("close", "✕ Close", { type: "CLOSE_FILE" }));
-  if (!buttons.length) return <div className="muted small">Choose a file above to show it on screen.</div>;
-  return (
-    <div className="row" style={{ gap: 6 }}>
-      {buttons}
-    </div>
-  );
+  if (category) buttons.push(b("close", "Close", <X />, { type: "CLOSE_FILE" }, "btn-ghost"));
+  if (!buttons.length) return <div className="muted small">Choose a file to show it on screen.</div>;
+  return <div className="transport">{buttons}</div>;
 }

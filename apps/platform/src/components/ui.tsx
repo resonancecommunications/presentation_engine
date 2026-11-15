@@ -1,0 +1,213 @@
+"use client";
+
+import { MoreHorizontal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+/** Resonance signal mark: a source with two resonance rings, in brand teal. */
+export function Mark({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="2.6" fill="#01d2b2" />
+      <path d="M7.4 7.4a6.5 6.5 0 0 0 0 9.2M16.6 7.4a6.5 6.5 0 0 1 0 9.2" stroke="#01d2b2" strokeWidth="2" strokeLinecap="round" />
+      <path d="M4.2 4.2a11 11 0 0 0 0 15.6M19.8 4.2a11 11 0 0 1 0 15.6" stroke="#01d2b2" strokeWidth="2" strokeLinecap="round" opacity=".45" />
+    </svg>
+  );
+}
+
+export function Wordmark({ sub = "Event Operations", href }: { sub?: string; href?: string }) {
+  const body = (
+    <>
+      <span className="wordmark-mark">
+        <Mark />
+      </span>
+      <span>
+        Resonance
+        <small>{sub}</small>
+      </span>
+    </>
+  );
+  return href ? (
+    <a href={href} className="wordmark">
+      {body}
+    </a>
+  ) : (
+    <span className="wordmark">{body}</span>
+  );
+}
+
+// ------------------------------------------------------------ overflow menu
+
+export interface MenuItem {
+  label: string;
+  icon?: React.ReactNode;
+  onSelect?: () => void;
+  href?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  /** Draws a separator before this item. */
+  separated?: boolean;
+}
+
+export function Menu({ items, label = "More actions" }: { items: (MenuItem | false | null | undefined)[]; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  const list = items.filter((i): i is MenuItem => !!i);
+  return (
+    <div className="menu-wrap" ref={ref}>
+      <button type="button" className="btn-ghost btn-sm btn-icon" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <MoreHorizontal />
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          {list.map((i) => [
+            i.separated ? <hr key={`${i.label}-sep`} /> : null,
+            i.href ? (
+              <a key={i.label} role="menuitem" href={i.href} className={i.danger ? "danger" : ""} onClick={() => setOpen(false)}>
+                {i.icon}
+                {i.label}
+              </a>
+            ) : (
+              <button
+                key={i.label}
+                type="button"
+                role="menuitem"
+                className={i.danger ? "danger" : ""}
+                disabled={i.disabled}
+                onClick={() => {
+                  setOpen(false);
+                  i.onSelect?.();
+                }}
+              >
+                {i.icon}
+                {i.label}
+              </button>
+            ),
+          ])}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ dialogs (replace confirm() / prompt())
+
+interface DialogRequest {
+  title: string;
+  message?: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  /** When set, the dialog asks for a value (returned on confirm). */
+  input?: { label: string; value?: string; type?: string; placeholder?: string };
+  resolve: (value: string | null) => void;
+}
+
+let showDialog: ((r: DialogRequest) => void) | null = null;
+
+/** Asks for confirmation. Resolves true when confirmed. */
+export function confirmDialog(opts: Omit<DialogRequest, "resolve" | "input">): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!showDialog) return resolve(window.confirm(opts.message ?? opts.title));
+    showDialog({ ...opts, resolve: (v) => resolve(v !== null) });
+  });
+}
+
+/** Asks for a value. Resolves the trimmed text, or null when cancelled. */
+export function promptDialog(opts: Omit<DialogRequest, "resolve">): Promise<string | null> {
+  return new Promise((resolve) => {
+    if (!showDialog) return resolve(window.prompt(opts.message ?? opts.title, opts.input?.value ?? "")?.trim() ?? null);
+    showDialog({ ...opts, resolve: (v) => resolve(v === null ? null : v.trim() || null) });
+  });
+}
+
+/** Mount once (in the app shell). */
+export function DialogHost() {
+  const [req, setReq] = useState<DialogRequest | null>(null);
+  const [value, setValue] = useState("");
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    showDialog = (r) => {
+      setValue(r.input?.value ?? "");
+      setReq(r);
+    };
+    return () => {
+      showDialog = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (req && !ref.current?.open) ref.current?.showModal();
+  }, [req]);
+
+  const finish = (result: string | null) => {
+    ref.current?.close();
+    req?.resolve(result);
+    setReq(null);
+  };
+
+  return (
+    <dialog ref={ref} className="dialog" onCancel={(e) => (e.preventDefault(), finish(null))}>
+      {req && (
+        <form
+          method="dialog"
+          onSubmit={(e) => {
+            e.preventDefault();
+            finish(req.input ? value : "");
+          }}
+        >
+          <div className="dialog-body">
+            <h3>{req.title}</h3>
+            {req.message && <p className="text-2">{req.message}</p>}
+            {req.input && (
+              <label>
+                {req.input.label}
+                <input autoFocus type={req.input.type ?? "text"} required value={value} placeholder={req.input.placeholder} onChange={(e) => setValue(e.target.value)} />
+              </label>
+            )}
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn-ghost" onClick={() => finish(null)}>
+              Cancel
+            </button>
+            <button type="submit" className={req.danger ? "btn-danger-solid" : "btn-primary"} autoFocus={!req.input}>
+              {req.confirmLabel ?? "OK"}
+            </button>
+          </div>
+        </form>
+      )}
+    </dialog>
+  );
+}
+
+/** Page title block used at the top of each admin page. */
+export function PageHeader({ title, subtitle, actions }: { title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
+  return (
+    <div className="page-header">
+      <div className="stack-sm">
+        <h1>{title}</h1>
+        {subtitle && <p className="muted">{subtitle}</p>}
+      </div>
+      {actions && <div className="row">{actions}</div>}
+    </div>
+  );
+}
+
+/** Two-letter initials for avatars. */
+export const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("") || "?";

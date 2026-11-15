@@ -318,11 +318,13 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     await tablet.click('button[type="submit"]');
     await tablet.getByText("Receiver connected").waitFor();
     await tablet.getByText("Display ready").waitFor();
+    await tablet.getByRole("button", { name: "System", exact: true }).click();
     await tablet.getByText(/Offline-only mode/).waitFor(); // no platform configured in this test
+    await tablet.getByRole("button", { name: "Program", exact: true }).click();
 
     await tablet.getByRole("button", { name: "Blue.png" }).click();
     await until((s) => s.current?.name === "Blue.png");
-    await tablet.getByRole("button", { name: "Next ▶" }).click();
+    await tablet.getByRole("button", { name: "Next", exact: true }).click();
     // the slideshow's current image is reported (and highlighted on the tablet)
     await until((s) => s.current?.name === "Red.png" && s.current.page === 2);
     await tablet.getByText("Image 2/2").waitFor();
@@ -340,12 +342,12 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     const card = tablet.getByTestId("timer-card");
     await card.getByRole("button", { name: "10 min" }).click();
     await until((s) => s.timer.durationSeconds === 600);
-    await card.getByRole("button", { name: "▶ Start" }).click();
+    await card.getByRole("button", { name: "Start", exact: true }).click();
     await until((s) => s.timer.running);
     await card.getByRole("button", { name: "SHOW ON PROJECTOR" }).click();
     await until((s) => s.timer.visible);
     await page.locator("#timer:not(.hidden)").waitFor();
-    await card.getByText("● On the projector").waitFor();
+    await card.getByText("On the projector", { exact: true }).waitFor();
     await card.locator("[data-timer]", { hasText: /^(10:00|9:5\d)$/ }).waitFor();
     await card.getByRole("button", { name: "Full screen" }).click();
     await until((s) => s.timer.style === "full");

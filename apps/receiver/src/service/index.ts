@@ -87,6 +87,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     controlUrls,
     verify: (eventId) => scheduler.verify(eventId),
     syncNow: () => scheduler.syncAll(),
+    purge: (eventId) => scheduler.purgeEvent(eventId),
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

@@ -143,9 +143,9 @@ the live control page (tablet and operator console) and in the platform's
 **Live** tab.
 
 - **Length:** 5–45 minute buttons, or type minutes and press **Set**.
-- **▶ Start / ⏸ Pause**, **↺ Reset**, **− 1 min / + 1 min** (also while running).
+- **Start / Pause**, **Reset**, **− 1 min / + 1 min** (also while running).
 - **Title** (optional): text above the digits, for example the speaker's name.
-- **SHOW ON PROJECTOR / Hide from projector:** the timer is hidden until you
+- **Show on projector / Hide from projector:** the timer is hidden until you
   show it. It keeps running while hidden, so you can start it early and show
   it when the speaker begins.
 - **Shown as:** **Corner** (small, top right, over the slides) or
@@ -184,6 +184,27 @@ All run in `apps/receiver`:
 
 Example: `RESONANCE_PORT=7500 pnpm app`.
 
+## Removing a finished event from the computer
+
+Event files stay on the computer after the event, so a show can always run
+offline. To free the space, open **System** in the operator console (the
+desktop app's own control window) and use **Stored on this computer**:
+
+- **Remove files** is available only once the event is marked **Completed**
+  (or archived) on the platform. Before that the button is disabled.
+- The app checks the status with the platform at the moment you press it, so
+  it needs a connection.
+- It is refused while a file from that event is on screen; close it first.
+- Only this computer's copy is deleted. The platform keeps every file and is
+  told the files are gone (the Files tab shows them as missing on this
+  computer).
+- The event is not downloaded again while it stays completed. If someone
+  reopens it on the platform (**Resume live**), it downloads again at the next
+  sync.
+
+Tablets cannot remove files; only the desktop app on the presentation
+computer can.
+
 ## Where things are stored
 
 ```
@@ -191,6 +212,7 @@ Example: `RESONANCE_PORT=7500 pnpm app`.
   Events/<event id>/
     presentations/  videos/  images/  audio/  documents/  web_content/
     manifest.json             event details and the check status of each file
+  purged.json                 events removed after completion (not downloaded again)
   .receiver/
     pairing.json              PIN and paired tablets
     operator-token            the operator console's own access
@@ -206,10 +228,12 @@ Files you add to these folders by hand are never deleted by a sync.
 | The app opens without platform data ("running offline") | Run `pnpm cli status`. Check the platform address, the internet connection and the token; re-run `configure` if needed |
 | The tablet cannot open the live control page | Same Wi-Fi as the computer? Client/AP isolation off on the router? Firewall prompt allowed? |
 | Display window on the laptop instead of the projector | Set the display to extend, not mirror; unplug and replug the cable |
-| An event or file is missing on the computer | Check the event's Presentation tab: is the computer assigned? Then press **⟳ Sync now**. If it still fails, read "Last sync problem" in the operator console |
-| The timer is running but not on the projector | Press **SHOW ON PROJECTOR** in the Stage timer card. Live websites cover it: close the website or use the full-screen timer once it is closed |
+| An event or file is missing on the computer | Check the event's Presentation tab: is the computer assigned? Then press **Sync now** (System view). If it still fails, read "Last sync problem" in the operator console |
+| The timer is running but not on the projector | Press **Show on projector** in the Stage timer card. Live websites cover it: close the website or use the full-screen timer once it is closed |
 | The projector looks stuck | Menu → Receiver → Reload display window (⌘⇧R / Ctrl+Shift+R), then reopen the file |
 | "Port already in use" | Another copy is running. Close it, or start with a different `RESONANCE_PORT` |
 | Video plays without sound | Check the computer's audio output and volume |
+| **Remove files** is disabled | The event is not marked Completed on the platform yet, or the platform is unreachable |
+| Old events still show after the platform's database was reset | They are this computer's local copies. Register the computer again (Devices), run `configure` with the new token, then remove the old events (or delete their folders under `~/Resonance/Events/` with the app closed) |
 
 **To quit:** close the display window, or press ⌘Q (macOS) / Alt+F4 (Windows).

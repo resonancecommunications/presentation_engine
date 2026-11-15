@@ -86,6 +86,13 @@ export class PlatformClient {
     return { written, resumed };
   }
 
+  /** One event's current platform status (also archived events, and events this device synced before). */
+  async getMyEvent(eventId: string): Promise<DeviceEvent> {
+    const res = await fetch(this.url(`api/devices/me/events/${encodeURIComponent(eventId)}`), { headers: this.headers(), signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) await this.fail(res, "Could not check the event on the platform");
+    return deviceEventSchema.parse(((await res.json()) as { event: unknown }).event);
+  }
+
   /** Events this device is assigned to. */
   async listMyEvents(): Promise<DeviceEvent[]> {
     const res = await fetch(this.url("api/devices/me/events"), { headers: this.headers(), signal: AbortSignal.timeout(15_000) });

@@ -1,5 +1,5 @@
 import { rename, rm } from "node:fs/promises";
-import type { EventManifest, ManifestFile, SyncStatus } from "@resonance/shared";
+import { PURGEABLE_EVENT_STATUSES, type EventManifest, type ManifestFile, type SyncStatus } from "@resonance/shared";
 import { LocalStore, sha256File, statOrNull, type LocalFileState, type LocalManifest } from "./localStore.ts";
 import type { PlatformClient } from "./platformClient.ts";
 
@@ -52,6 +52,15 @@ export async function syncEvent(
 
   // Fetch first: if we are offline this throws and nothing local changes.
   const manifest = await client.getManifest(eventId);
+
+  // Deleted from this computer after the event was completed: stay deleted
+  // while it remains completed; download again if it was reopened.
+  if (await store.isPurged(eventId)) {
+    if (PURGEABLE_EVENT_STATUSES.includes(manifest.event.status)) {
+      return { eventId, revision: manifest.revision, total: 0, synced: 0, downloaded: 0, failed: 0, bytesDownloaded: 0, removed: [], reported: false, files: {} };
+    }
+    await store.unmarkPurged(eventId);
+  }
   emit({
     type: "manifest",
     revision: manifest.revision,

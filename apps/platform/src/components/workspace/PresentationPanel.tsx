@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ExternalLink, Monitor, MonitorCog, Settings2 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDateTime } from "@/lib/format";
 import type { DeviceRow, EventDeviceRow, FileRow } from "@/lib/types";
@@ -54,11 +55,12 @@ export function PresentationPanel({
   }
 
   return (
-    <div className="stack">
+    <div className="stack-lg">
       {assigned.length === 0 && !editing && (
-        <div className="card muted">
-          No presentation computer is assigned to this event. Assign one so it downloads the event files and can be controlled
-          from the tablet.
+        <div className="card empty">
+          <Monitor />
+          <strong>No presentation computer assigned</strong>
+          <span>Assign one so it downloads the event files and can be controlled from the tablet.</span>
         </div>
       )}
 
@@ -72,10 +74,9 @@ export function PresentationPanel({
             <h3>Assign presentation computers</h3>
             {available.length === 0 && <p className="muted small">No devices registered yet — an administrator can add one under Devices.</p>}
             {available.map((d) => (
-              <label key={d.id} className="row" style={{ flexDirection: "row", color: "var(--text)" }}>
+              <label key={d.id} className="check-label panel">
                 <input
                   type="checkbox"
-                  style={{ minHeight: 0, width: 22, height: 22 }}
                   checked={selected.includes(d.id)}
                   onChange={() => setSelected((s) => (s.includes(d.id) ? s.filter((x) => x !== d.id) : [...s, d.id]))}
                 />
@@ -93,7 +94,8 @@ export function PresentationPanel({
           </div>
         ) : (
           <div>
-            <button onClick={() => void openEditor()}>
+            <button className={assigned.length ? "" : "btn-primary"} onClick={() => void openEditor()}>
+              {assigned.length ? <Settings2 /> : <MonitorCog />}
               {assigned.length ? "Change assigned computers" : "Assign a presentation computer"}
             </button>
           </div>
@@ -110,20 +112,25 @@ function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eve
   const external = screens?.some((x) => x.presentation && !x.primary);
 
   return (
-    <div className="card stack" style={{ gap: 8 }}>
-      <div className="spread">
-        <div className="row" style={{ gap: 8 }}>
-          <span className="item-title">{d.name}</span>
-          <span className={`badge ${d.online ? "s-completed" : "s-pending"}`}>{d.online ? "Online" : "Offline"}</span>
-          {d.revokedAt && <span className="badge s-skipped">Revoked</span>}
-        </div>
-        <span className="muted small">
-          {d.lastSeenAt ? `Last seen ${fmtDateTime(d.lastSeenAt)}` : "Never connected"}
-          {d.appVersion ? ` · v${d.appVersion}` : ""}
+    <div className="card stack device-card">
+      <div className="row" style={{ gap: 12 }}>
+        <span className="device-icon">
+          <Monitor />
         </span>
+        <div className="grow">
+          <div className="row">
+            <span className="item-title">{d.name}</span>
+            <span className={`badge ${d.online ? "badge-ok" : "s-pending"}`}>{d.online ? "Online" : "Offline"}</span>
+            {d.revokedAt && <span className="badge s-skipped">Revoked</span>}
+          </div>
+          <span className="muted small">
+            {d.lastSeenAt ? `Last seen ${fmtDateTime(d.lastSeenAt)}` : "Never connected"}
+            {d.appVersion ? ` · Receiver v${d.appVersion}` : ""}
+          </span>
+        </div>
       </div>
 
-      <div className="live-bar">
+      <div className="stats">
         <div className="stat">
           <div className="k">Event files</div>
           <div className={`v ${files.length && syncedHere === files.length ? "early" : files.length ? "late" : ""}`}>
@@ -149,13 +156,12 @@ function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eve
       </div>
 
       {d.online && d.controlUrls?.length ? (
-        <div className="stack" style={{ gap: 4 }}>
-          <span className="muted small">
-            Live control (open on a tablet on the venue network; pair once with the PIN shown on the presentation computer):
-          </span>
+        <div className="stack-sm">
+          <span className="muted small">Live control: open it on a tablet on the venue network, then pair once with the PIN shown on the presentation computer.</span>
           <div className="row">
             {d.controlUrls.map((u) => (
-              <a key={u} className="btn btn-primary" href={u} target="_blank" rel="noreferrer">
+              <a key={u} className="btn btn-dark" href={u} target="_blank" rel="noreferrer">
+                <ExternalLink />
                 Open live control · {new URL(u).host}
               </a>
             ))}

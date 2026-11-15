@@ -195,6 +195,18 @@ _Last updated: 2026-11-14 (session 6)_
   (corner or full screen, optional title, last-minute amber, overtime counting in red). It is controlled
   from the tablet / operator console and the platform's Live tab, and runs on the receiver (ADR-23). Tests:
   shared reducer tests, a receiver hub test, real-browser display and tablet tests, and a platform UI check step.
+- **Interface redesign** (new): one shared design system for the admin portal and live control in the
+  Resonance brand (ADR-24). Admin portal: left sidebar, event header with Now / Next / Schedule / Progress,
+  a Live page split into the run of show and the screen, file rows with an actions menu, and in-app
+  confirm dialogs instead of the browser's. Live control: landscape layout with the program on the left and
+  the screen, holding screen and timer on the right; sync, readiness and pairing in a System view; bottom
+  tabs on phones; sliders no longer snap back while being dragged during playback. Projector screens use the
+  brand's deep green and fonts.
+- **Remove completed events from a presentation computer** (new): in the desktop app's System view, once
+  the platform marks the event Completed (confirmed online at that moment; ADR-25). Not downloaded again
+  unless reopened. Tests: receiver purge rules, platform status endpoint, and an end-to-end run.
+- **Embedded database lock** (new): a second process can no longer open (and corrupt) the development
+  database; it gets a clear message instead (ADR-26).
 
 ## Known issues / limitations
 

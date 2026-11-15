@@ -391,3 +391,40 @@ clock differences with the `serverTime` field on `welcome` / `state`
 messages. The display gets changes as `{ type: "timer" }` messages, and on
 reconnect from `welcome`. The timer is part of the heartbeat snapshot for the
 platform's Live tab. Being in receiver memory, it resets on restart.
+
+### ADR-24 Shared design system (`packages/ui`)
+Both interfaces use one design system, `@resonance/ui`: tokens
+(`tokens.css`), base components as plain CSS classes (`base.css`: buttons,
+badges, alerts, cards, segmented controls, menus, dialogs, toasts), and the
+Resonance brand fonts (`fonts.css`: Bricolage Grotesque for headings and the
+timer, IBM Plex Sans for interface text). Plain CSS classes work for both the
+React admin portal and the plain-TypeScript control page. Brand teal
+`#01d2b2` is a fill with dark ink text (white on teal fails contrast); teal
+text on light surfaces uses `--accent-text`. The admin portal is always light
+(`:root`); the tablet control and operator console add `theme-dark`; the
+projector screens use the brand's deep green. Fonts and icons (Lucide:
+`lucide-react` in the platform, `lucide` in the receiver) are bundled — the
+receiver's web build bundles `styles.css` with esbuild and serves the font
+files from `/assets/fonts/` — so nothing is fetched from the internet at a
+venue. Ethiopic fallbacks in the font stack cover Amharic titles.
+
+### ADR-25 Removing a completed event's files from a presentation computer
+Receivers keep every synced event (offline first) and never delete one on
+their own. The operator may delete a local copy from the desktop app
+(operator console, loopback only: `POST /api/events/:id/purge`) once the
+platform says the event is `completed` or `archived`
+(`PURGEABLE_EVENT_STATUSES`). The receiver confirms the status online at that
+moment (`GET /api/devices/me/events/:id`, which answers for events the device
+is assigned to — archived included — or holds files from), refuses while a
+file of the event is on screen, deletes the event folder, records it in
+`purged.json`, and reports the files as `missing`. Sync skips a purged event
+while it stays completed/archived and downloads it again if it is reopened.
+Any user who can complete an event on the platform enables this.
+
+### ADR-26 One process per embedded database
+PGlite is single-process: two processes opening the same directory corrupt
+it (this happened in development with a seed script or second dev server
+running alongside the dev server). `connect()` claims `<PGLITE_DIR>.lock`
+(pid + start time) and refuses with a clear message while a running process
+holds it; a lock left by a dead process is taken over; the lock is released
+on exit. Production with `DATABASE_URL` (PostgreSQL) is unaffected.

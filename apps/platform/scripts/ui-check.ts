@@ -51,7 +51,7 @@ try {
 
   // ---- create event (started 10 minutes ago, so the timeline is live)
   const title = `UI check ${new Date().toLocaleTimeString()}`;
-  await page.getByRole("link", { name: "+ New event" }).click();
+  await page.getByRole("link", { name: "New event" }).first().click();
   await page.getByLabel(/^Title/).fill(title);
   await page.getByLabel(/^Starts/).fill(local(new Date(Date.now() - 10 * 60000)));
   await page.getByLabel(/^Ends/).fill(local(new Date(Date.now() + 3 * 3600000)));
@@ -142,7 +142,8 @@ try {
     .waitFor({ timeout: 20_000 });
   step(`new document uploaded + assigned → on the presentation computer and under its item on the open tablet page in ${((Date.now() - addedAt) / 1000).toFixed(1)} s`);
 
-  // Manual refresh from the tablet
+  // Manual refresh from the tablet (System view)
+  await tabletPage.getByRole("button", { name: "System", exact: true }).click();
   const syncCard = tabletPage.getByTestId("sync-card");
   await syncCard.getByText(/Last synced \d/).waitFor();
   const syncsBefore = receiver.state.receiver.lastSyncAt;
@@ -171,14 +172,14 @@ try {
   await display.locator(".pptx-wrap", { hasText: "Slide 1" }).waitFor();
   step("Start → item running and its deck is on the display (relayed)");
 
-  await page.getByRole("button", { name: "Next ▶" }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
   await until(() => receiver!.state.current?.page === 2, "slide 2");
   await display.locator(".pptx-wrap", { hasText: "Slide 2" }).waitFor();
   await page.locator(".item-title", { hasText: "Opening deck.pptx · 2/3" }).waitFor({ timeout: 15_000 });
   await page.getByTestId("not-ready-warning").getByText("Program items are running, but the event is not Live").waitFor();
   await shot(page, "3-live");
   if (SHOTS) await display.screenshot({ path: path.join(SHOTS, "3-display.png") });
-  step("Next ▶ turned the slide; dashboard shows 'on screen 2/3'");
+  step("Next turned the slide; dashboard shows 'on screen 2/3'");
 
   await page.getByPlaceholder("Holding message (optional)").fill("Back in five minutes");
   await page.getByRole("button", { name: "SHOW HOLDING SCREEN" }).click();
@@ -190,7 +191,7 @@ try {
 
   await page.getByRole("button", { name: "10 min", exact: true }).click();
   await until(() => receiver!.state.timer.durationSeconds === 600, "timer 10 min");
-  await page.getByRole("button", { name: "▶ Start" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
   await until(() => receiver!.state.timer.running, "timer running");
   await page.getByRole("button", { name: "Show on projector" }).click();
   await until(() => receiver!.state.timer.visible, "timer shown");
@@ -216,7 +217,7 @@ try {
 
   // ---- checklist
   await page.getByRole("tab", { name: /Checklist/ }).click();
-  await page.getByRole("button", { name: "+ Add starter checklist" }).click();
+  await page.getByRole("button", { name: "Add starter checklist" }).click();
   const first = page.locator(".check-row input[type=checkbox]").first();
   await first.check();
   await page.locator(".check-row.done").first().waitFor();

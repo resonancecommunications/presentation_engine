@@ -1,5 +1,52 @@
 import type { Command, LocalEventSummary, ManifestFile, ReceiverState, ServerMessage, TimerAction, TimerState } from "@resonance/shared";
+import { PURGEABLE_EVENT_STATUSES } from "@resonance/shared/purge";
 import { formatTimer, timerRemainingMs } from "@resonance/shared/timer";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  CalendarX,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  CloudOff,
+  createElement,
+  Eye,
+  EyeOff,
+  FastForward,
+  FileText,
+  HardDrive,
+  Trash2,
+  Film,
+  Globe,
+  Image as ImageIcon,
+  ListOrdered,
+  Maximize,
+  Monitor,
+  MonitorPlay,
+  Music,
+  Pause,
+  Play,
+  Presentation,
+  RefreshCw,
+  Rewind,
+  RotateCcw,
+  RotateCw,
+  Settings2,
+  ShieldCheck,
+  Square,
+  SquareStack,
+  TabletSmartphone,
+  Timer as TimerIcon,
+  Undo2,
+  Unlink,
+  Volume2,
+  X,
+  XCircle,
+  ZoomIn,
+  ZoomOut,
+  type IconNode,
+} from "lucide";
 
 /**
  * Resonance live control — served by the receiver on the venue LAN and used
@@ -78,8 +125,10 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, 
 }
 
 function toast(text: string, ok = false) {
-  const t = h("div", { class: `toast ${ok ? "ok" : ""}` }, text);
-  document.body.append(t);
+  let host = document.querySelector(".toast-host");
+  if (!host) document.body.append((host = h("div", { class: "toast-host", role: "status", "aria-live": "polite" })));
+  const t = h("div", { class: `toast ${ok ? "toast-ok" : "toast-error"}` }, createElement(ok ? CheckCircle2 : AlertCircle, { "aria-hidden": "true" }), text);
+  host.append(t);
   setTimeout(() => t.remove(), ok ? 1500 : 5000);
 }
 
@@ -202,11 +251,54 @@ async function loadOperatorInfo() {
   render();
 }
 
+// ------------------------------------------------------------------ icons & building blocks
+
+/** Lucide icon as an inline SVG (bundled: works offline). */
+const ic = (node: IconNode) => createElement(node, { "aria-hidden": "true" });
+
+const MARK =
+  '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="2.6" fill="#01d2b2"/><path d="M7.4 7.4a6.5 6.5 0 0 0 0 9.2M16.6 7.4a6.5 6.5 0 0 1 0 9.2" stroke="#01d2b2" stroke-width="2" stroke-linecap="round"/><path d="M4.2 4.2a11 11 0 0 0 0 15.6M19.8 4.2a11 11 0 0 1 0 15.6" stroke="#01d2b2" stroke-width="2" stroke-linecap="round" opacity=".45"/></svg>';
+
+function wordmark(sub: string) {
+  const m = h("span", { class: "wordmark-mark" });
+  m.innerHTML = MARK;
+  return h("span", { class: "wordmark" }, m, h("span", {}, "Resonance", h("small", {}, sub)));
+}
+
+function card(attrs: Record<string, unknown>, ...children: (Node | string | null | false)[]) {
+  return h("section", { ...attrs, class: `card stack ${attrs.class ?? ""}` }, ...children);
+}
+
+function cardHead(icon: IconNode, title: string, right?: Node | null) {
+  return h("div", { class: "card-head" }, h("h3", {}, h("span", { class: "card-title-icon" }, ic(icon)), title), right ?? null);
+}
+
+const fileIcon = (category: string, mime?: string) =>
+  mime === "text/uri-list" || category === "web_content"
+    ? Globe
+    : category === "presentation"
+      ? Presentation
+      : category === "video"
+        ? Film
+        : category === "audio"
+          ? Music
+          : category === "image"
+            ? ImageIcon
+            : FileText;
+
 // ------------------------------------------------------------------ views
 
+type View = "stage" | "program" | "system";
+let view: View = (load("resonance.view") as View | null) ?? (matchMedia("(max-width: 759px)").matches ? "stage" : "program");
+function setView(v: View) {
+  view = v;
+  store("resonance.view", v);
+  render();
+}
+
 function pairView() {
-  const pin = h("input", { inputmode: "numeric", maxlength: "6", placeholder: "6-digit PIN", autocomplete: "off" }) as HTMLInputElement;
-  const name = h("input", { type: "text", placeholder: "This device's name (e.g. Coordinator iPad)", maxlength: "80" }) as HTMLInputElement;
+  const pin = h("input", { class: "pin-input", inputmode: "numeric", maxlength: "6", placeholder: "••••••", autocomplete: "off", "aria-label": "PIN" }) as HTMLInputElement;
+  const name = h("input", { type: "text", placeholder: "e.g. Coordinator iPad", maxlength: "80" }) as HTMLInputElement;
   const submit = async (e: Event) => {
     e.preventDefault();
     const res = await fetch("/api/pair", {
@@ -222,24 +314,31 @@ function pairView() {
     render();
   };
   return h(
-    "form",
-    { class: "card", onsubmit: submit, style: "display:flex;flex-direction:column;gap:12px;max-width:420px;margin:10vh auto" },
-    h("h1", {}, "RESONANCE · LIVE CONTROL"),
-    h("p", { class: "muted" }, "Enter the PIN shown on the presentation computer to pair this device."),
-    pin,
-    name,
-    h("button", { class: "primary", type: "submit" }, "Pair"),
+    "div",
+    { class: "pair" },
+    h(
+      "form",
+      { class: "card stack-lg", onsubmit: submit, style: "padding:28px" },
+      wordmark("Live control"),
+      h("div", { class: "stack-sm" }, h("h1", {}, "Pair this device"), h("p", { class: "muted" }, "Enter the PIN shown on the presentation computer.")),
+      h("label", {}, "PIN", pin),
+      h("label", {}, "Device name", name),
+      h("button", { class: "btn-primary btn-lg btn-block", type: "submit" }, "Pair", ic(ArrowRight)),
+    ),
   );
 }
 
 const fmtTime = (s: number | null) => (s === null ? "--:--" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
 const isPending = (type: Command["type"]) => [...pending.values()].some((p) => p.command.type === type);
 
-function btn(label: string, command: Command, cls = "", disabled = false) {
+/** A command button: disabled while disconnected, dimmed while its command is in flight. */
+function btn(label: string, command: Command, cls = "", disabled = false, icon?: IconNode, iconAfter = false) {
   return h(
     "button",
-    { class: `${cls} ${isPending(command.type) ? "pending" : ""}`, disabled: disabled || !connected, onclick: () => sendCommand(command, label) },
+    { class: `${cls} ${isPending(command.type) ? "btn-busy" : ""}`, disabled: disabled || !connected, onclick: () => sendCommand(command, label) },
+    icon && !iconAfter ? ic(icon) : null,
     label,
+    icon && iconAfter ? ic(icon) : null,
   );
 }
 
@@ -255,114 +354,159 @@ async function syncNow() {
 
 const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "never");
 
-/** Sync with the platform: automatic (on platform changes, on reconnect, periodically) and manual. */
-function syncCard(s: ReceiverState) {
-  const r = s.receiver;
-  if (!r.platformConfigured) {
-    return h("div", { class: "card small muted" }, "Offline-only mode: this presentation computer is not connected to a platform, so it shows the files already stored on it.");
-  }
+function topBar(s: ReceiverState) {
+  const d = s.display;
+  const chip = (cls: string, text: string) => h("span", { class: "status-chip" }, h("span", { class: `dot ${cls}` }), text);
+  const events = s.events;
+  const picker =
+    events.length > 1
+      ? h(
+          "select",
+          { class: "event-pick", "aria-label": "Event", onchange: (e: Event) => void loadManifest((e.target as HTMLSelectElement).value) },
+          ...events.map((e: LocalEventSummary) => h("option", { value: e.id, selected: e.id === selectedEvent }, `${e.title} — ${e.syncedFiles}/${e.totalFiles} files${e.ready ? "" : " (not ready)"}`)),
+        )
+      : events[0]
+        ? h("span", { class: "small strong truncate", style: "max-width:320px" }, events[0].title)
+        : null;
   return h(
-    "div",
-    { class: "card spread", "data-testid": "sync-card" },
+    "header",
+    { class: "ctl-top" },
+    wordmark(s.receiver.deviceName ?? "Live control"),
+    picker,
     h(
       "div",
-      { style: "display:flex;flex-direction:column;gap:2px" },
-      h("strong", {}, r.syncing ? "Syncing with the platform…" : `Last synced ${clock(r.lastSyncAt)}`),
-      h(
-        "span",
-        { class: "small muted" },
-        r.platformOnline ? "Updates arrive automatically when files change on the platform." : "Platform unreachable — showing the files already on this computer; syncs when the connection returns.",
-      ),
-      r.syncError ? h("span", { class: "small", style: "color:var(--danger)" }, `Last sync problem: ${r.syncError}`) : null,
+      { class: "status-chips" },
+      operator && operatorInfo ? h("span", { class: "status-chip pin-chip" }, "PIN ", h("b", {}, operatorInfo.pin)) : null,
+      chip(connected ? "on" : "off", connected ? "Receiver connected" : "Receiver offline — reconnecting…"),
+      chip(d.connected ? (d.needsInteraction ? "warn" : "on") : "off", d.connected ? (d.needsInteraction ? "Display needs a click to enable sound" : "Display ready") : "Display not connected"),
+      chip(s.receiver.platformOnline ? "on" : "warn", s.receiver.platformOnline ? "Platform online" : "Offline mode (local files)"),
     ),
-    h("button", { disabled: !connected || r.syncing, onclick: () => void syncNow() }, r.syncing ? "Syncing…" : "⟳ Sync now"),
   );
 }
 
-function statusBar(s: ReceiverState) {
-  const d = s.display;
+function holdBanner(s: ReceiverState) {
   return h(
     "div",
-    { class: "card status-bar" },
-    h("span", {}, h("span", { class: `dot ${connected ? "on" : ""}` }), connected ? "Receiver connected" : "Receiver offline — reconnecting…"),
-    h("span", {}, h("span", { class: `dot ${d.connected ? (d.needsInteraction ? "warn" : "on") : ""}` }), d.connected ? (d.needsInteraction ? "Display needs a click to enable sound" : "Display ready") : "Display not connected"),
-    d.screens ? h("span", { class: "muted" }, `${d.screens.length} screen(s)${d.screens.some((x) => x.presentation && !x.primary) ? " · presenting on external display" : ""}`) : null,
-    h("span", {}, h("span", { class: `dot ${s.receiver.platformOnline ? "on" : "warn"}` }), s.receiver.platformOnline ? "Platform online" : "Offline mode (local files)"),
-    s.receiver.syncing ? h("span", { class: "muted" }, "Syncing…") : null,
+    { class: "hold-banner", role: "status" },
+    ic(SquareStack),
+    h("span", { class: "grow" }, "Holding screen is on", s.holding.message ? h("span", { class: "msg" }, ` — “${s.holding.message}”`) : null),
+    btn("Return to event", { type: "RETURN_TO_EVENT" }, "", false, Undo2),
   );
 }
 
-function nowShowing(s: ReceiverState) {
+function viewSwitch() {
+  const b = (v: View, label: string) => h("button", { "aria-pressed": String(view === v || (v === "program" && view === "stage")), onclick: () => setView(v) }, label);
+  return h("div", { class: "seg view-switch", role: "group", "aria-label": "View" }, b("program", "Program"), b("system", "System"));
+}
+
+function tabBar() {
+  const b = (v: View, label: string, icon: IconNode) => h("button", { "aria-pressed": String(view === v), onclick: () => setView(v) }, ic(icon), label);
+  return h("nav", { class: "ctl-tabs", "aria-label": "Sections" }, b("stage", "Stage", MonitorPlay), b("program", "Program", ListOrdered), b("system", "System", Settings2));
+}
+
+/** What the projector shows, and the controls that fit it. */
+function stageCard(s: ReceiverState) {
   const c = s.current;
-  const children: (Node | string | null)[] = [];
-  if (!c) {
-    children.push(h("div", { class: "muted" }, s.display.connected ? "Nothing open — showing the event screen." : "Display not connected."));
-  } else {
-    const paged = c.pageCount !== null;
-    const media = c.category === "video" || c.category === "audio";
-    children.push(
-      h("div", { class: "spread" }, h("span", { class: "now-title" }, c.name), h("span", { class: "badge" }, c.category.replace("_", " "))),
-      h(
-        "div",
-        { class: "muted small" },
-        [paged ? `${c.category === "image" ? "Image" : c.category === "presentation" ? "Slide" : "Page"} ${c.page}/${c.pageCount}` : "", media || c.category === "image" ? c.playback : "", c.zoom !== null && c.zoom !== "fit" ? `zoom ${Math.round(c.zoom * 100)}%` : ""].filter(Boolean).join(" · "),
-      ),
-    );
-    if (c.error) children.push(h("div", { class: "toast", style: "position:static;transform:none" }, c.error));
+  const d = s.display;
+  const t = s.timer;
+  const children: (Node | null)[] = [];
+
+  const monitorCls = s.holding.active ? "holding" : !d.connected ? "off" : "";
+  const tag = s.holding.active ? "Holding" : !d.connected ? "No display" : c ? "On screen" : "Event screen";
+  const paged = c ? c.pageCount !== null : false;
+  const media = c ? c.category === "video" || c.category === "audio" : false;
+  const detail = c
+    ? [
+        paged ? `${c.category === "image" ? "Image" : c.category === "presentation" ? "Slide" : "Page"} ${c.page}/${c.pageCount}` : "",
+        media || c.category === "image" ? c.playback : "",
+        c.zoom !== null && c.zoom !== "fit" ? `zoom ${Math.round(c.zoom * 100)}%` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  children.push(
+    h(
+      "div",
+      { class: `monitor ${monitorCls}` },
+      h("span", { class: "tag" }, h("span", { class: `dot ${d.connected ? "on" : "off"}` }), tag),
+      t?.visible ? h("span", { class: "monitor-timer", "data-timer": "" }, timerText(t).text) : null,
+      h("div", { class: "now-title" }, s.holding.active ? s.holding.message || "Holding screen" : c ? c.name : d.connected ? "Nothing open" : "Display not connected"),
+      h("div", { class: "sub" }, s.holding.active ? (c ? `Behind it: ${c.name}` : "") : c ? detail : d.connected ? "Showing the event screen" : "Start the presentation viewer on this computer"),
+      c?.error ? h("div", { class: "monitor-error" }, c.error) : null,
+    ),
+  );
+
+  if (c) {
     if (media) {
-      const seek = h("input", { type: "range", min: "0", max: String(c.duration ?? 0), step: "1", value: String(c.position ?? 0) }) as HTMLInputElement;
+      const seek = h("input", { type: "range", min: "0", max: String(c.duration ?? 0), step: "1", value: String(c.position ?? 0), "aria-label": "Position" }) as HTMLInputElement;
       seek.addEventListener("change", () => sendCommand({ type: "SEEK", position: Number(seek.value) }, "Seek"));
-      const vol = h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(c.volume ?? 1) }) as HTMLInputElement;
+      const vol = h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(c.volume ?? 1), "aria-label": "Volume" }) as HTMLInputElement;
       vol.addEventListener("change", () => sendCommand({ type: "SET_VOLUME", volume: Number(vol.value) }, "Volume"));
       children.push(
-        h("div", { class: "spread small muted" }, h("span", {}, fmtTime(c.position)), h("span", {}, fmtTime(c.duration))),
-        seek,
-        h("div", { class: "small muted" }, `Volume ${Math.round((c.volume ?? 1) * 100)}%`),
-        vol,
+        h("div", { class: "stack-sm" }, seek, h("div", { class: "media-time" }, h("span", {}, fmtTime(c.position)), h("span", {}, fmtTime(c.duration)))),
+        h("div", { class: "row-nowrap" }, h("span", { class: "muted", style: "display:flex" }, ic(Volume2)), vol, h("span", { class: "xsmall muted mono", style: "width:40px;text-align:right" }, `${Math.round((c.volume ?? 1) * 100)}%`)),
       );
     }
     const transport: Node[] = [];
     if (media) {
       transport.push(
-        btn("⏮ −10 s", { type: "PREVIOUS" }),
-        c.playback === "playing" ? btn("⏸ Pause", { type: "PAUSE" }, "primary") : btn("▶ Play", { type: "PLAY" }, "primary"),
-        btn("⏹ Stop", { type: "STOP" }),
-        btn("+10 s ⏭", { type: "NEXT" }),
+        h(
+          "div",
+          { class: "transport-pair" },
+          btn("10 s", { type: "PREVIOUS" }, "", false, Rewind),
+          c.playback === "playing" ? btn("Pause", { type: "PAUSE" }, "btn-primary", false, Pause) : btn("Play", { type: "PLAY" }, "btn-primary", false, Play),
+        ),
+        btn("Stop", { type: "STOP" }, "", false, Square),
+        btn("10 s", { type: "NEXT" }, "", false, FastForward, true),
       );
     } else if (paged) {
-      transport.push(btn("◀ Previous", { type: "PREVIOUS" }, "", (c.page ?? 1) <= 1 && c.category !== "image"), btn("Next ▶", { type: "NEXT" }, "primary", (c.page ?? 1) >= (c.pageCount ?? 1) && c.category !== "image"));
+      transport.push(
+        h(
+          "div",
+          { class: "transport-pair" },
+          btn("Previous", { type: "PREVIOUS" }, "", (c.page ?? 1) <= 1 && c.category !== "image", ChevronLeft),
+          btn("Next", { type: "NEXT" }, "btn-primary", (c.page ?? 1) >= (c.pageCount ?? 1) && c.category !== "image", ChevronRight, true),
+        ),
+      );
       if (c.category === "image" && (c.pageCount ?? 0) > 1) {
-        transport.push(c.playback === "playing" ? btn("⏸ Stop slideshow", { type: "PAUSE" }) : btn("▶ Slideshow", { type: "PLAY" }));
+        transport.push(c.playback === "playing" ? btn("Stop slideshow", { type: "PAUSE" }, "", false, Pause) : btn("Slideshow", { type: "PLAY" }, "", false, Play));
       }
     }
     if (c.category === "web_content") {
-      transport.push(btn("◀ Back / up", { type: "PREVIOUS" }), btn("Next / down ▶", { type: "NEXT" }, "primary"), btn("⟲ Reload", { type: "STOP" }));
+      transport.push(
+        h("div", { class: "transport-pair" }, btn("Back / up", { type: "PREVIOUS" }, "", false, ChevronLeft), btn("Next / down", { type: "NEXT" }, "btn-primary", false, ChevronRight, true)),
+        btn("Reload", { type: "STOP" }, "", false, RotateCw),
+      );
     }
     if (c.category === "image" || c.category === "document" || c.category === "web_content" || c.category === "presentation") {
       const z = typeof c.zoom === "number" ? c.zoom : 1;
       transport.push(
-        btn("Zoom −", { type: "SET_ZOOM", zoom: Math.max(0.25, Math.round((z - 0.25) * 100) / 100) }),
-        btn("Fit", { type: "SET_ZOOM", zoom: "fit" }),
-        btn("Zoom +", { type: "SET_ZOOM", zoom: Math.min(8, Math.round((z + 0.25) * 100) / 100) }),
+        btn("Zoom out", { type: "SET_ZOOM", zoom: Math.max(0.25, Math.round((z - 0.25) * 100) / 100) }, "btn-sm", false, ZoomOut),
+        btn("Fit", { type: "SET_ZOOM", zoom: "fit" }, "btn-sm", false, Maximize),
+        btn("Zoom in", { type: "SET_ZOOM", zoom: Math.min(8, Math.round((z + 0.25) * 100) / 100) }, "btn-sm", false, ZoomIn),
       );
     }
-    transport.push(btn("✕ Close", { type: "CLOSE_FILE" }));
+    transport.push(btn("Close", { type: "CLOSE_FILE" }, "btn-ghost btn-sm", false, X));
     children.push(h("div", { class: "transport" }, ...transport));
+  } else if (d.connected) {
+    children.push(h("p", { class: "muted small" }, "Choose a file in the program to show it on screen."));
   }
-  return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:10px" }, h("h2", {}, "Now showing"), ...children);
+  return card({}, cardHead(Monitor, "Screen"), ...children);
 }
 
 function holdingCard(s: ReceiverState) {
+  if (s.holding.active) return null; // shown as the banner across the top
   const msg = h("input", { type: "text", placeholder: "Optional message (e.g. We will be right back)", maxlength: "200" }) as HTMLInputElement;
-  return h(
-    "div",
-    { class: `card ${s.holding.active ? "holding-on" : ""}`, style: "display:flex;flex-direction:column;gap:10px" },
-    s.holding.active
-      ? h("div", {}, h("strong", {}, "Holding screen is ON"), s.holding.message ? h("span", { class: "muted" }, ` — “${s.holding.message}”`) : null)
-      : msg,
-    s.holding.active
-      ? btn("Return to event", { type: "RETURN_TO_EVENT" }, "ok hold-btn")
-      : h("button", { class: "danger hold-btn", disabled: !connected, onclick: () => sendCommand({ type: "SHOW_HOLDING_SCREEN", message: msg.value.trim() || undefined }, "Holding screen") }, "SHOW HOLDING SCREEN"),
+  return card(
+    {},
+    cardHead(SquareStack, "Holding screen"),
+    h("div", { class: "row-nowrap" }, msg),
+    h(
+      "button",
+      { class: "btn-danger btn-block", disabled: !connected, onclick: () => sendCommand({ type: "SHOW_HOLDING_SCREEN", message: msg.value.trim() || undefined }, "Holding screen") },
+      ic(SquareStack),
+      "Show holding screen",
+    ),
   );
 }
 
@@ -397,7 +541,7 @@ function timerStatus(t: TimerState, ms: number) {
 function timerCard(s: ReceiverState) {
   const t = s.timer;
   const { ms, text } = timerText(t);
-  const minutes = h("input", { type: "text", inputmode: "decimal", placeholder: "Minutes", maxlength: "5", value: timerMinutes, style: "width:7em" }) as HTMLInputElement;
+  const minutes = h("input", { type: "text", class: "min-input", inputmode: "decimal", placeholder: "Minutes", maxlength: "5", value: timerMinutes, "aria-label": "Minutes" }) as HTMLInputElement;
   minutes.addEventListener("input", () => (timerMinutes = minutes.value));
   const setCustom = () => {
     const m = Number(minutes.value.replace(",", "."));
@@ -406,24 +550,22 @@ function timerCard(s: ReceiverState) {
     sendCommand(timerCmd("SET", { seconds: Math.round(m * 60) }), "Timer length");
   };
   minutes.addEventListener("keydown", (e) => e.key === "Enter" && setCustom());
-  const label = h("input", { type: "text", placeholder: "Title above the timer (optional, e.g. speaker name)", maxlength: "80", value: timerLabel ?? t.label ?? "", style: "flex:1;min-width:12em" }) as HTMLInputElement;
+  const label = h("input", { type: "text", placeholder: "Title above the timer (optional)", maxlength: "80", value: timerLabel ?? t.label ?? "", style: "flex:1;min-width:0" }) as HTMLInputElement;
   label.addEventListener("input", () => (timerLabel = label.value));
   const applyLabel = () => {
     timerLabel = null;
     sendCommand(timerCmd("UPDATE", { label: label.value }), "Timer title");
   };
   label.addEventListener("keydown", (e) => e.key === "Enter" && applyLabel());
-  const styleBtn = (style: TimerState["style"], text: string) =>
-    h("button", { class: t.style === style ? "active-choice" : "", disabled: !connected, "aria-pressed": String(t.style === style), onclick: () => sendCommand(timerCmd("UPDATE", { style }), "Timer style") }, text);
+  const styleBtn = (style: TimerState["style"], txt: string) =>
+    h("button", { disabled: !connected, "aria-pressed": String(t.style === style), onclick: () => sendCommand(timerCmd("UPDATE", { style }), "Timer style") }, txt);
 
-  return h(
-    "div",
-    { class: `card ${t.visible ? "timer-on" : ""}`, style: "display:flex;flex-direction:column;gap:10px", "data-testid": "timer-card" },
-    h(
-      "div",
-      { class: "spread" },
-      h("h2", {}, "Stage timer"),
-      h("span", { class: `badge ${t.visible ? "badge-on" : ""}`, "data-testid": "timer-visibility" }, t.visible ? "● On the projector" : "Hidden from the projector"),
+  return card(
+    { class: t.visible ? "timer-on" : "", "data-testid": "timer-card" },
+    cardHead(
+      TimerIcon,
+      "Stage timer",
+      h("span", { class: `badge ${t.visible ? "badge-live" : "no-dot"}`, "data-testid": "timer-visibility" }, t.visible ? "On the projector" : "Hidden from the projector"),
     ),
     h(
       "div",
@@ -433,86 +575,119 @@ function timerCard(s: ReceiverState) {
     ),
     h(
       "div",
-      { class: "transport" },
-      t.running ? btn("⏸ Pause", timerCmd("PAUSE"), "primary") : btn("▶ Start", timerCmd("START"), "primary"),
-      btn("↺ Reset", timerCmd("RESET")),
+      { class: "grid-4" },
+      t.running ? btn("Pause", timerCmd("PAUSE"), "", false, Pause) : btn("Start", timerCmd("START"), "btn-primary", false, Play),
+      btn("Reset", timerCmd("RESET"), "", false, RotateCcw),
       btn("− 1 min", timerCmd("ADJUST", { seconds: -60 })),
       btn("+ 1 min", timerCmd("ADJUST", { seconds: 60 })),
     ),
     h(
       "div",
-      { class: "row" },
-      h("span", { class: "muted small" }, "Length"),
-      ...[5, 10, 15, 20, 30, 45].map((m) => btn(`${m} min`, timerCmd("SET", { seconds: m * 60 }), t.durationSeconds === m * 60 ? "active-choice" : "")),
-      h("span", { class: "row", style: "flex-wrap:nowrap" }, minutes, h("button", { disabled: !connected, onclick: setCustom }, "Set")),
+      { class: "chips-row" },
+      ...[5, 10, 15, 20, 30, 45].map((m) => btn(`${m} min`, timerCmd("SET", { seconds: m * 60 }), `btn-sm ${t.durationSeconds === m * 60 ? "is-active" : ""}`)),
+      minutes,
+      h("button", { class: "btn-sm", disabled: !connected, onclick: setCustom }, "Set"),
     ),
-    h("div", { class: "row" }, label, h("button", { disabled: !connected, onclick: applyLabel }, "Apply title")),
+    h("div", { class: "row-nowrap" }, label, h("button", { class: "btn-sm", disabled: !connected, onclick: applyLabel }, "Apply")),
     h(
       "div",
-      { class: "row" },
-      t.visible ? btn("Hide from projector", timerCmd("HIDE"), "hold-btn") : btn("SHOW ON PROJECTOR", timerCmd("SHOW"), "ok hold-btn"),
-      h("span", { class: "muted small" }, "Shown as"),
-      styleBtn("corner", "Corner"),
-      styleBtn("full", "Full screen"),
+      { class: "spread" },
+      t.visible ? btn("Hide from projector", timerCmd("HIDE"), "", false, EyeOff) : btn("Show on projector", timerCmd("SHOW"), "btn-primary", false, Eye),
+      h("div", { class: "seg", role: "group", "aria-label": "Timer style" }, styleBtn("corner", "Corner"), styleBtn("full", "Full screen")),
     ),
-    h("div", { class: "muted small" }, "The timer keeps running while hidden. It does not appear over live websites."),
+    h("p", { class: "xsmall muted" }, "The timer keeps running while hidden. It does not appear over live websites."),
   );
 }
 
+// ------------------------------------------------------------------ program
+
 function programCard(s: ReceiverState) {
-  const events = s.events;
-  const picker = h(
-    "select",
-    { onchange: (e: Event) => void loadManifest((e.target as HTMLSelectElement).value) },
-    ...events.map((e: LocalEventSummary) => h("option", { value: e.id, selected: e.id === selectedEvent }, `${e.title} — ${e.syncedFiles}/${e.totalFiles} files${e.ready ? "" : " (NOT READY)"}`)),
-  );
   const body: Node[] = [];
-  if (!events.length) body.push(h("p", { class: "muted" }, "No events are stored on this presentation computer yet. Assign it to an event on the platform; it syncs automatically when online."));
+  if (!s.events.length) {
+    body.push(
+      h(
+        "div",
+        { class: "empty" },
+        ic(CalendarX),
+        h("strong", {}, "No events on this computer yet"),
+        h("span", {}, "Assign this presentation computer to an event on the platform. It syncs automatically when online."),
+      ),
+    );
+  }
   if (manifest && manifest.event.id === selectedEvent) {
     const fileById = new Map(manifest.files.map((f) => [f.fileId, f]));
+    const fileButton = (f: ManifestFile, itemId?: string) => {
+      const ok = manifest!.local.files[f.fileId]?.status === "synced";
+      const active = s.current?.fileId === f.fileId;
+      return h(
+        "button",
+        {
+          class: `file-btn ${active ? "active" : ""} ${ok ? "" : "missing"}`,
+          disabled: !connected || !ok,
+          title: ok ? "" : "Not available locally",
+          onclick: () =>
+            sendCommand(
+              { type: "OPEN_FILE", eventId: manifest!.event.id, fileId: f.fileId, itemId, autoplay: itemId ? f.category === "video" || f.category === "audio" : undefined },
+              `Open ${f.displayName}`,
+            ),
+        },
+        h("span", { class: "ficon" }, ic(active ? Monitor : ok ? fileIcon(f.category, f.mimeType) : AlertTriangle)),
+        h("span", { class: "label" }, f.displayName),
+      );
+    };
+    const list = h("div", { class: "program-list" });
     for (const item of manifest.items) {
       const files = item.fileIds.map((id) => fileById.get(id)).filter((f): f is ManifestFile => !!f);
-      body.push(
+      const hasCurrent = files.some((f) => f.fileId === s.current?.fileId);
+      list.append(
         h(
           "div",
-          { class: "item" },
-          h("div", { class: "spread" }, h("strong", {}, item.title), h("span", { class: "muted small" }, new Date(item.plannedStart).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))),
-          files.length
-            ? h(
-                "div",
-                { class: "files" },
-                ...files.map((f) => {
-                  const ok = manifest!.local.files[f.fileId]?.status === "synced";
-                  const active = s.current?.fileId === f.fileId;
-                  return h(
-                    "button",
-                    {
-                      class: `file-btn ${active ? "active" : ""}`,
-                      disabled: !connected || !ok,
-                      title: ok ? "" : "Not available locally",
-                      onclick: () => sendCommand({ type: "OPEN_FILE", eventId: manifest!.event.id, fileId: f.fileId, itemId: item.id, autoplay: f.category === "video" || f.category === "audio" }, `Open ${f.displayName}`),
-                    },
-                    `${ok ? "" : "⚠ "}${f.mimeType === "text/uri-list" ? "🌐 " : ""}${f.displayName}`,
-                  );
-                }),
-              )
-            : h("div", { class: "muted small" }, "No files"),
+          { class: `item prog-item ${hasCurrent ? "has-current" : ""}` },
+          h("div", { class: "prog-time" }, new Date(item.plannedStart).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })),
+          h(
+            "div",
+            { style: "min-width:0" },
+            h("strong", {}, item.title),
+            files.length ? h("div", { class: "files" }, ...files.map((f) => fileButton(f, item.id))) : h("div", { class: "muted small" }, "No files"),
+          ),
         ),
       );
     }
     const unassigned = manifest.files.filter((f) => !manifest!.items.some((i) => i.fileIds.includes(f.fileId)));
     if (unassigned.length) {
-      body.push(
+      list.append(
         h(
           "div",
-          { class: "item" },
-          h("strong", { class: "muted" }, "Other event files"),
-          h("div", { class: "files" }, ...unassigned.map((f) => h("button", { class: "file-btn", disabled: !connected || manifest!.local.files[f.fileId]?.status !== "synced", onclick: () => sendCommand({ type: "OPEN_FILE", eventId: manifest!.event.id, fileId: f.fileId }, `Open ${f.displayName}`) }, f.displayName))),
+          { class: "item prog-item" },
+          h("div", { class: "prog-time" }, "—"),
+          h("div", { style: "min-width:0" }, h("strong", { class: "muted" }, "Other event files"), h("div", { class: "files" }, ...unassigned.map((f) => fileButton(f)))),
         ),
       );
     }
+    body.push(list);
   }
-  return h("div", { class: "card", style: "display:flex;flex-direction:column;gap:8px" }, h("div", { class: "spread" }, h("h2", {}, "Program"), events.length > 1 ? picker : null), ...body);
+  return card({}, cardHead(ListOrdered, "Program", manifest && selectedEvent ? h("span", { class: "muted small" }, manifest.event.title) : null), ...body);
+}
+
+// ------------------------------------------------------------------ system
+
+/** Sync with the platform: automatic (on platform changes, on reconnect, periodically) and manual. */
+function syncCard(s: ReceiverState) {
+  const r = s.receiver;
+  if (!r.platformConfigured) {
+    return card(
+      {},
+      cardHead(CloudOff, "Platform sync"),
+      h("p", { class: "small muted" }, "Offline-only mode: this presentation computer is not connected to a platform, so it shows the files already stored on it."),
+    );
+  }
+  return card(
+    { "data-testid": "sync-card" },
+    cardHead(RefreshCw, "Platform sync", h("button", { class: "btn-sm", disabled: !connected || r.syncing, onclick: () => void syncNow() }, ic(RefreshCw), r.syncing ? "Syncing…" : "Sync now")),
+    h("strong", {}, r.syncing ? "Syncing with the platform…" : `Last synced ${clock(r.lastSyncAt)}`),
+    h("span", { class: "small muted" }, r.platformOnline ? "Updates arrive automatically when files change on the platform." : "Platform unreachable — showing the files already on this computer; syncs when the connection returns."),
+    r.syncError ? h("div", { class: "error" }, ic(AlertCircle), h("span", {}, `Last sync problem: ${r.syncError}`)) : null,
+  );
 }
 
 async function runReadiness() {
@@ -544,31 +719,122 @@ function readinessCard(s: ReceiverState) {
   ];
   const problems = r?.files.filter((f) => f.status !== "synced") ?? [];
   const ready = r ? r.ready && d.connected : null;
-  return h(
-    "div",
-    { class: "card", style: "display:flex;flex-direction:column;gap:8px" },
-    h(
-      "div",
-      { class: "spread" },
-      h("h2", {}, "Readiness"),
-      h("button", { disabled: verifying, onclick: () => void runReadiness() }, verifying ? "Checking files…" : r ? "Check again" : "Check readiness"),
-    ),
-    ready === null ? h("div", { class: "muted small" }, "Verifies every file on this computer against its checksum (works offline).") : h("div", { class: "now-title", style: `color:var(${ready ? "--ok" : "--danger"})` }, ready ? "✓ Ready to start" : "✗ Not ready"),
-    ...rows.map(([ok, text]) => h("div", { class: "small" }, h("span", { class: `dot ${ok === null ? "warn" : ok ? "on" : ""}` }), text)),
-    r ? h("div", { class: "small" }, h("span", { class: `dot ${problems.length ? "" : "on"}` }), problems.length ? `${problems.length} file problem(s):` : `All ${r.files.length} files present and verified`) : null,
-    ...problems.map((f) => h("div", { class: "small muted", style: "padding-left:16px" }, `${f.displayName}: ${f.status}${f.required ? "" : " (not assigned to an item)"}`)),
+  const line = (ok: boolean | null, text: string) => h("div", { class: "check-line" }, h("span", { class: `dot ${ok === null ? "warn" : ok ? "on" : "off"}` }), text);
+  return card(
+    {},
+    cardHead(ShieldCheck, "Readiness", h("button", { class: "btn-sm", disabled: verifying, onclick: () => void runReadiness() }, verifying ? "Checking files…" : r ? "Check again" : "Check readiness")),
+    ready === null
+      ? h("p", { class: "muted small" }, "Verifies every file on this computer against its checksum. Works offline.")
+      : h("div", { class: ready ? "alert alert-ok" : "error" }, ic(ready ? CheckCircle2 : XCircle), h("strong", {}, ready ? "Ready to start" : "Not ready")),
+    ...rows.map(([ok, text]) => line(ok, text)),
+    r ? line(!problems.length, problems.length ? `${problems.length} file problem(s):` : `All ${r.files.length} files present and verified`) : null,
+    ...problems.map((f) => h("div", { class: "small muted", style: "padding-left:18px" }, `${f.displayName}: ${f.status}${f.required ? "" : " (not assigned to an item)"}`)),
   );
 }
 
 function operatorCard() {
   if (!operator || !operatorInfo) return null;
-  return h(
-    "div",
-    { class: "card spread" },
-    h("div", {}, h("div", { class: "muted small" }, "Pair a tablet: open on the same network"), ...operatorInfo.controlUrls.map((u) => h("div", {}, h("strong", {}, u)))),
-    h("div", { style: "text-align:right" }, h("div", { class: "muted small" }, "PIN"), h("div", { class: "pin" }, operatorInfo.pin)),
+  return card(
+    {},
+    cardHead(TabletSmartphone, "Pair a tablet"),
+    h(
+      "div",
+      { class: "spread", style: "align-items:flex-end" },
+      h("div", { class: "stack-sm" }, h("span", { class: "muted small" }, "On the same network, open:"), ...operatorInfo.controlUrls.map((u) => h("strong", { class: "code" }, u))),
+      h("div", { style: "text-align:right" }, h("div", { class: "eyebrow" }, "PIN"), h("div", { class: "pin" }, operatorInfo.pin)),
+    ),
   );
 }
+
+const fmtSize = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+let purging: string | null = null;
+
+async function purge(e: LocalEventSummary) {
+  if (!confirm(`Remove the files of “${e.title}” from this computer?\n\n${e.totalFiles} file(s), ${fmtSize(e.sizeBytes)}. The files stay on the platform. They are not downloaded again unless the event is reopened.`)) return;
+  purging = e.id;
+  render();
+  try {
+    const res = await fetch(`/api/events/${e.id}/purge`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    if (selectedEvent === e.id) {
+      selectedEvent = null;
+      manifest = null;
+    }
+    toast(`Removed “${e.title}” from this computer`, true);
+  } catch (err) {
+    toast((err as Error).message);
+  } finally {
+    purging = null;
+    render();
+  }
+}
+
+/** Desktop app only: events stored on this computer; completed ones can be removed. */
+function storageCard(s: ReceiverState) {
+  if (!operator) return null;
+  const rows = s.events.map((e) => {
+    const done = PURGEABLE_EVENT_STATUSES.includes(e.status);
+    return h(
+      "div",
+      { class: "stored-row", "data-testid": "stored-event" },
+      h(
+        "div",
+        { style: "min-width:0" },
+        h("div", { class: "strong truncate" }, e.title),
+        h("div", { class: "xsmall muted" }, `${e.totalFiles} file${e.totalFiles === 1 ? "" : "s"} · ${fmtSize(e.sizeBytes)} · ${new Date(e.startsAt).toLocaleDateString()}`),
+      ),
+      h("span", { class: `badge ${done ? "badge-ok" : "no-dot"}` }, e.status.replace("_", " ").replace(/^./, (c) => c.toUpperCase())),
+      h(
+        "button",
+        {
+          class: "btn-sm btn-danger",
+          disabled: !done || purging !== null || !s.receiver.platformOnline,
+          title: !done ? "Available once the event is marked Completed on the platform" : !s.receiver.platformOnline ? "Needs a connection to the platform" : "",
+          onclick: () => void purge(e),
+        },
+        ic(Trash2),
+        purging === e.id ? "Removing…" : "Remove files",
+      ),
+    );
+  });
+  return card(
+    { "data-testid": "storage-card" },
+    cardHead(HardDrive, "Stored on this computer"),
+    h("p", { class: "small muted" }, "Files can be removed once the event is marked Completed on the platform. The platform keeps every file."),
+    rows.length ? h("div", { class: "stored-list" }, ...rows) : h("p", { class: "small muted" }, "No events stored."),
+  );
+}
+
+function systemView(s: ReceiverState) {
+  return h(
+    "div",
+    { class: "stack" },
+    operatorCard(),
+    syncCard(s),
+    readinessCard(s),
+    storageCard(s),
+    card(
+      {},
+      cardHead(Unlink, "This device"),
+      h("p", { class: "small muted" }, "Unpairing removes this device's access. Pair again with the PIN shown on the presentation computer."),
+      h("div", {}, h("button", { class: "btn-danger", onclick: () => confirm("Unpair this device?") && unpair() }, ic(Unlink), "Unpair this device")),
+    ),
+  );
+}
+
+// ------------------------------------------------------------------ render
+
+/** Re-rendering while a slider is dragged would snap it back (state arrives several times a second during playback). */
+let dragging = false;
+document.addEventListener("pointerdown", (e) => {
+  if (e.target instanceof HTMLInputElement && e.target.type === "range") dragging = true;
+});
+document.addEventListener("pointerup", () => {
+  if (!dragging) return;
+  dragging = false;
+  setTimeout(render, 0); // after the slider's change event
+});
 
 function render() {
   if (!token) {
@@ -576,23 +842,27 @@ function render() {
     return;
   }
   if (!state) {
-    app.replaceChildren(h("p", { class: "muted" }, "Connecting to receiver…"));
+    app.replaceChildren(h("div", { class: "pair" }, h("div", { class: "row muted" }, h("span", { class: "spinner" }), "Connecting to the presentation computer…")));
     return;
   }
+  if (dragging) return;
   // Preserve focus/typing in inputs across re-renders.
   const active = document.activeElement;
   if (active instanceof HTMLInputElement && active.type === "text" && active.value) return;
   app.replaceChildren(
-    h("div", { class: "spread" }, h("h1", {}, "RESONANCE · LIVE"), h("span", { class: "muted small" }, state.receiver.deviceName ?? "")),
-    statusBar(state),
-    syncCard(state),
-    operatorCard() ?? "",
-    holdingCard(state),
-    timerCard(state),
-    nowShowing(state),
-    programCard(state),
-    readinessCard(state) ?? "",
-    h("div", { class: "row" }, h("button", { onclick: () => confirm("Unpair this device?") && unpair() }, "Unpair this device")),
+    h(
+      "div",
+      { class: "ctl", "data-view": view },
+      topBar(state),
+      state.holding.active ? holdBanner(state) : null,
+      h(
+        "main",
+        { class: "ctl-main" },
+        h("div", { class: "ctl-left" }, viewSwitch(), view === "system" ? systemView(state) : programCard(state)),
+        h("div", { class: "ctl-stage" }, stageCard(state), holdingCard(state), timerCard(state)),
+      ),
+      tabBar(),
+    ),
   );
 }
 

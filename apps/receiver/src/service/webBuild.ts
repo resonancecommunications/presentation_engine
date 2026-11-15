@@ -10,6 +10,7 @@ export async function buildWeb(outDir: string): Promise<void> {
   const webSrc = path.resolve(here, "../../web");
   await mkdir(outDir, { recursive: true });
   await rm(path.join(outDir, "chunks"), { recursive: true, force: true }); // stale hashed chunks
+  await rm(path.join(outDir, "fonts"), { recursive: true, force: true });
   await build({
     entryPoints: {
       display: path.join(webSrc, "display.ts"),
@@ -38,7 +39,18 @@ export async function buildWeb(outDir: string): Promise<void> {
     minify: true,
     logLevel: "error",
   });
-  for (const f of ["display.html", "control.html", "styles.css"]) {
+  // Styles: the shared Resonance design system (@resonance/ui) plus the brand
+  // fonts, bundled next to the page so nothing is fetched from the internet.
+  await build({
+    entryPoints: [path.join(webSrc, "styles.css")],
+    outfile: path.join(outDir, "styles.css"),
+    bundle: true,
+    loader: { ".woff2": "file", ".woff": "empty" },
+    assetNames: "fonts/[name]-[hash]",
+    minify: true,
+    logLevel: "error",
+  });
+  for (const f of ["display.html", "control.html"]) {
     await copyFile(path.join(webSrc, f), path.join(outDir, f));
   }
   const require = createRequire(import.meta.url);

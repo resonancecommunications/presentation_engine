@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 import { useMe } from "@/components/AppShell";
+import { PageHeader } from "@/components/ui";
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
 import type { EventRow } from "@/lib/types";
 
 export default function NewEventPage() {
@@ -13,8 +16,13 @@ export default function NewEventPage() {
   const initial = useMemo(() => ({ ...valuesFromEvent(), coordinatorId: me?.id ?? "" }), [me]);
 
   return (
-    <div className="stack" style={{ maxWidth: 760 }}>
-      <h1>New event</h1>
+    <div style={{ maxWidth: 760 }}>
+      <div className="crumbs">
+        <Link href="/events">
+          <ChevronLeft /> Events
+        </Link>
+      </div>
+      <PageHeader title="New event" subtitle="Add the basics now. You can build the program and upload files next." />
       <div className="card">
         <EventForm
           initial={initial}

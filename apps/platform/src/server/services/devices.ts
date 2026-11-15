@@ -100,6 +100,28 @@ export async function listDeviceEvents(db: Db, deviceId: string): Promise<Device
   return rows.map((r) => ({ ...r, startsAt: r.startsAt.toISOString(), endsAt: r.endsAt.toISOString() }));
 }
 
+/**
+ * One event as this device may see it: assigned now (any status, archived
+ * included), or assigned before and synced (it still has files from it).
+ * Lets the desktop app confirm an event is completed before deleting its
+ * local copy.
+ */
+export async function getDeviceEvent(db: Db, deviceId: string, eventId: string): Promise<DeviceEvent> {
+  const [row] = await db
+    .select({ id: events.id, title: events.title, startsAt: events.startsAt, endsAt: events.endsAt, status: events.status })
+    .from(events)
+    .where(
+      and(
+        eq(events.id, eventId),
+        sql`(exists (select 1 from ${eventDevices} where ${eventDevices.eventId} = ${events.id} and ${eventDevices.deviceId} = ${deviceId})
+          or exists (select 1 from ${deviceFileStatus} join ${eventFiles} on ${eventFiles.id} = ${deviceFileStatus.fileId}
+                     where ${eventFiles.eventId} = ${events.id} and ${deviceFileStatus.deviceId} = ${deviceId}))`,
+      ),
+    );
+  if (!row) throw notFound("Event");
+  return { ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() };
+}
+
 /** Devices assigned to an event, with online state. */
 export async function listEventDevices(db: Db, eventId: string) {
   const rows = await db

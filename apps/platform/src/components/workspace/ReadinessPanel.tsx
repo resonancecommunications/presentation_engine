@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ReadinessReport } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
+import { CheckCircle2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 
 /** Pre-event readiness check: what blocks the start (errors) and what deserves a look (warnings). */
 export function ReadinessPanel({ eventId, compact = false, onError }: { eventId: string; compact?: boolean; onError: (m: string) => void }) {
@@ -40,22 +41,32 @@ export function ReadinessPanel({ eventId, compact = false, onError }: { eventId:
     }
   }
 
-  if (!report) return <div className="card muted">Checking readiness…</div>;
+  if (!report)
+    return (
+      <div className="card row muted small">
+        <span className="spinner" /> Checking readiness…
+      </div>
+    );
   const problems = report.checks.filter((c) => c.level !== "ok");
   const shown = compact ? problems.slice(0, 4) : showOk ? report.checks : problems;
 
   return (
-    <div className="card stack" style={{ gap: 10 }}>
-      <div className="spread">
-        <h3 style={{ margin: 0 }}>Readiness</h3>
-        <span className="muted small">checked {fmtTime(report.checkedAt)}</span>
+    <div className="card stack">
+      <div className="card-head">
+        <h3>
+          <ShieldCheck className="card-title-icon" /> Readiness
+        </h3>
+        <span className="muted xsmall">Checked {fmtTime(report.checkedAt)}</span>
       </div>
       <div className={`ready-banner ${report.ready ? "yes" : "no"}`}>
-        {report.ready ? "✓ Ready to start" : `✗ Not ready — ${report.counts.error} issue${report.counts.error === 1 ? "" : "s"} to fix`}
-        {report.counts.warning ? <span className="small" style={{ fontWeight: 500 }}> · {report.counts.warning} warning{report.counts.warning === 1 ? "" : "s"}</span> : null}
+        {report.ready ? <CheckCircle2 /> : <XCircle />}
+        <span>
+          {report.ready ? "Ready to start" : `Not ready: ${report.counts.error} issue${report.counts.error === 1 ? "" : "s"} to fix`}
+          {report.counts.warning ? <span className="small"> · {report.counts.warning} warning{report.counts.warning === 1 ? "" : "s"}</span> : null}
+        </span>
       </div>
       {shown.map((c) => (
-        <div key={c.id} className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
+        <div key={c.id} className="check-line">
           <span className={`lvl lvl-${c.level}`} />
           <div>
             <div>{c.title}</div>
@@ -66,7 +77,10 @@ export function ReadinessPanel({ eventId, compact = false, onError }: { eventId:
       {compact && problems.length > shown.length && <div className="muted small">+ {problems.length - shown.length} more in the Presentation tab</div>}
       {!compact && (
         <div className="row">
-          <button onClick={() => void load()}>Re-check</button>
+          <button onClick={() => void load()}>
+            <RefreshCw />
+            Re-check
+          </button>
           <button className="btn-primary" disabled={verifying} onClick={() => void verify()}>
             {verifying ? "Requested…" : "Sync & verify files on presentation computers"}
           </button>

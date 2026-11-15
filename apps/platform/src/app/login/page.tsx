@@ -2,7 +2,9 @@
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { AlertCircle, ArrowRight } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
+import { Wordmark } from "@/components/ui";
 
 function LoginForm() {
   const params = useSearchParams();
@@ -27,29 +29,30 @@ function LoginForm() {
   }
 
   return (
-    <form className="card stack" style={{ width: "100%", maxWidth: 380 }} onSubmit={submit}>
-      <div>
-        <div className="brand">RESONANCE</div>
-        <h1>Event Operations</h1>
-        <p className="muted small">Sign in to continue.</p>
+    <form className="stack-lg" onSubmit={submit}>
+      <div className="stack-sm">
+        <h1>Sign in</h1>
+        <p className="muted">Welcome back. Sign in to run your events.</p>
       </div>
-      {error && <div className="error">{error}</div>}
-      <label>
-        Email
-        <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      <label>
-        Password
-        <input
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-      </label>
-      <button className="btn-primary" disabled={busy}>
+      {error && (
+        <div className="error" role="alert">
+          <AlertCircle />
+          <span>{error}</span>
+        </div>
+      )}
+      <div className="stack">
+        <label>
+          Email
+          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label>
+          Password
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+      </div>
+      <button className="btn-primary btn-lg btn-block" disabled={busy}>
         {busy ? "Signing in…" : "Sign in"}
+        {!busy && <ArrowRight />}
       </button>
     </form>
   );
@@ -57,10 +60,30 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <div className="center-screen">
-      <Suspense>
-        <LoginForm />
-      </Suspense>
+    <div className="auth">
+      <section className="auth-brand">
+        <Wordmark />
+        <div className="tagline">
+          <h2>
+            Every cue, <em>on time.</em>
+          </h2>
+          <p>Plan the program, prepare every file and run the show from one place, even when the venue loses internet.</p>
+        </div>
+        <span className="xsmall" style={{ color: "rgb(255 255 255 / .45)" }}>
+          Resonance Communications
+        </span>
+        <svg className="auth-rings" viewBox="0 0 520 520" fill="none" aria-hidden="true">
+          {[60, 120, 180, 240].map((r, i) => (
+            <circle key={r} cx="260" cy="260" r={r} stroke="#01d2b2" strokeOpacity={0.5 - i * 0.1} strokeWidth="1.5" />
+          ))}
+          <circle cx="260" cy="260" r="14" fill="#01d2b2" />
+        </svg>
+      </section>
+      <section className="auth-form">
+        <Suspense>
+          <LoginForm />
+        </Suspense>
+      </section>
     </div>
   );
 }

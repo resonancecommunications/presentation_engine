@@ -1,7 +1,30 @@
 "use client";
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  Activity,
+  AlertCircle,
+  CalendarClock,
+  CheckSquare,
+  ChevronRight,
+  Clock,
+  FileText,
+  Files,
+  GitMerge,
+  Info,
+  ListOrdered,
+  MapPin,
+  MonitorPlay,
+  Radio,
+  Settings2,
+  Trash2,
+  UserRound,
+  WifiOff,
+  Archive,
+  X,
+} from "lucide-react";
 import {
   computeTimeline,
   EVENT_STATUS_LABELS,
@@ -23,6 +46,7 @@ import { ChecklistPanel } from "@/components/workspace/ChecklistPanel";
 import { ReadinessPanel } from "@/components/workspace/ReadinessPanel";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 import { RemarksEditor } from "@/components/RemarksEditor";
+import { confirmDialog } from "@/components/ui";
 
 /** Server refresh interval (keeps multiple devices consistent until live push exists). */
 const POLL_MS = 10_000;
@@ -30,6 +54,9 @@ const POLL_MS = 10_000;
 const TICK_MS = 15_000;
 
 type Tab = "live" | "program" | "files" | "presentation" | "checklist" | "details" | "activity";
+
+/** The transition that moves the event forward gets the primary button. */
+const FORWARD = ["draft>in_preparation", "in_preparation>ready", "ready>live", "live>completed", "completed>archived"];
 
 const TRANSITION_LABELS: Partial<Record<`${EventStatus}>${EventStatus}`, string>> = {
   "draft>in_preparation": "Start preparation",
@@ -115,7 +142,18 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
   );
 
   if (!ws || !timeline) {
-    return error ? <div className="error">{error}</div> : <p className="muted">Loading…</p>;
+    return error ? (
+      <div className="error">
+        <AlertCircle />
+        <span>{error}</span>
+      </div>
+    ) : (
+      <div className="stack-lg">
+        <div className="skeleton" style={{ height: 40, width: "45%" }} />
+        <div className="skeleton" style={{ height: 84 }} />
+        <div className="skeleton" style={{ height: 320 }} />
+      </div>
+    );
   }
 
   const { event, items } = ws;
@@ -125,55 +163,77 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
   // Default: the live dashboard when the event is about to run or running.
   const activeTab: Tab = tab ?? (event.status === "ready" || event.status === "live" ? "live" : "program");
 
+  const tabs: { id: Tab; label: string; icon: React.ReactNode; count?: string; live?: boolean }[] = [
+    { id: "live", label: "Live", icon: <Radio /> },
+    { id: "program", label: "Program", icon: <ListOrdered />, count: String(items.length) },
+    { id: "files", label: "Files", icon: <Files />, count: String(ws.files.length) },
+    { id: "presentation", label: "Presentation", icon: <MonitorPlay />, live: ws.devices.some((d) => d.online) },
+    {
+      id: "checklist",
+      label: "Checklist",
+      icon: <CheckSquare />,
+      count: ws.checklist.length ? `${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length}` : undefined,
+    },
+    { id: "details", label: "Details", icon: <Settings2 /> },
+    { id: "activity", label: "Activity", icon: <Activity /> },
+  ];
+
   return (
-    <div className="stack">
-      <EventHeader event={event} onError={setError} />
+    <div className="stack-lg">
+      <div>
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <Link href="/events">Events</Link>
+          <ChevronRight />
+          <span className="truncate">{event.title}</span>
+        </nav>
+        <EventHeader event={event} onError={setError} />
+      </div>
       {offline && (
         <div className="notice" role="status" data-testid="offline-banner">
-          <strong>Offline.</strong>{" "}
-          {snapshotAt ? `Showing what this device saved at ${fmtTime(snapshotAt)}. ` : ""}
-          Program status, remarks and checklist changes are kept on this device and sync automatically when the connection
-          returns. Schedule editing and uploads need a connection. For the screen, use live control on the venue network.
+          <WifiOff />
+          <span>
+            <strong>Offline.</strong> {snapshotAt ? `Showing what this device saved at ${fmtTime(snapshotAt)}. ` : ""}
+            Status, remarks and checklist changes are saved here and sync when the connection returns. Schedule edits and uploads need a
+            connection; for the screen, use live control on the venue network.
+          </span>
         </div>
       )}
       {notices.map((n) => (
-        <div key={n.opId} className={`${n.status === "merged" ? "notice" : "error"} spread`}>
-          <span>
+        <div key={n.opId} className={n.status === "merged" ? "alert alert-info" : "error"}>
+          {n.status === "merged" ? <GitMerge /> : <AlertCircle />}
+          <span className="alert-body">
             <strong>{n.status === "merged" ? "Merged" : n.status === "superseded" ? "Not applied (newer change exists)" : "Not applied"}:</strong> {n.message}
           </span>
-          <button className="btn-sm btn-ghost" onClick={() => syncEngine.dismissNotice(n.opId)}>
-            Dismiss
+          <button className="btn-sm btn-ghost btn-icon" aria-label="Dismiss" onClick={() => syncEngine.dismissNotice(n.opId)}>
+            <X />
           </button>
         </div>
       ))}
       {error && (
-        <div className="error spread">
-          <span>{error}</span>
-          <button className="btn-sm btn-ghost" onClick={() => setError(null)}>
-            Dismiss
+        <div className="error" role="alert">
+          <AlertCircle />
+          <span className="alert-body">{error}</span>
+          <button className="btn-sm btn-ghost btn-icon" aria-label="Dismiss" onClick={() => setError(null)}>
+            <X />
           </button>
         </div>
       )}
-      {readOnly && <div className="notice">This event is archived and read-only. Restore it to make changes.</div>}
+      {readOnly && (
+        <div className="alert alert-info">
+          <Archive />
+          <span>This event is archived and read-only. Restore it to make changes.</span>
+        </div>
+      )}
 
       <LiveSummary ws={ws} timeline={timeline} />
 
       <div className="tabs" role="tablist">
-        {(["live", "program", "files", "presentation", "checklist", "details", "activity"] as const).map((t) => (
-          <button key={t} role="tab" aria-selected={activeTab === t} className={activeTab === t ? "active" : ""} onClick={() => setTab(t)}>
-            {t === "live"
-              ? "Live"
-              : t === "program"
-                ? `Program (${items.length})`
-                : t === "files"
-                  ? `Files (${ws.files.length})`
-                  : t === "presentation"
-                    ? `Presentation${ws.devices.some((d) => d.online) ? " ●" : ""}`
-                    : t === "checklist"
-                      ? `Checklist${ws.checklist.length ? ` (${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length})` : ""}`
-                      : t === "details"
-                        ? "Details"
-                        : "Activity"}
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={activeTab === t.id} className={activeTab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
+            {t.icon}
+            {t.label}
+            {t.count && <span className="tab-count">{t.count}</span>}
+            {t.live && <span className="tab-live" title="A presentation computer is online" />}
           </button>
         ))}
       </div>
@@ -234,7 +294,14 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
         <ChecklistPanel eventId={event.id} items={ws.checklist} readOnly={readOnly} offline={offline} onError={setError} />
       )}
       {activeTab === "details" && <DetailsTab event={event} readOnly={readOnly} offline={offline} onSaved={load} onError={setError} />}
-      {activeTab === "activity" && (offline ? <div className="card muted">The activity history needs a connection.</div> : <ActivityTab eventId={event.id} />)}
+      {activeTab === "activity" && (offline ? (
+        <div className="card empty">
+          <WifiOff />
+          <span>The activity history needs a connection.</span>
+        </div>
+      ) : (
+        <ActivityTab eventId={event.id} />
+      ))}
     </div>
   );
 }
@@ -244,7 +311,7 @@ function EventHeader({ event, onError }: { event: EventRow; onError: (m: string)
 
   // Recorded as an offline-capable operation (applied locally at once, synced when possible).
   async function transition(to: EventStatus) {
-    if (to === "archived" && !confirm("Archive this event? It becomes read-only.")) return;
+    if (to === "archived" && !(await confirmDialog({ title: "Archive this event?", message: "It becomes read-only. You can restore it later.", confirmLabel: "Archive" }))) return;
     setBusy(true);
     try {
       await syncEngine.submit({ kind: "event.status", eventId: event.id, status: to });
@@ -255,27 +322,42 @@ function EventHeader({ event, onError }: { event: EventRow; onError: (m: string)
     }
   }
 
+  const forward = EVENT_STATUS_TRANSITIONS[event.status].find((to) => FORWARD.includes(`${event.status}>${to}`));
   return (
-    <div className="spread">
-      <div>
-        <div className="row" style={{ gap: 10 }}>
-          <h1 style={{ margin: 0 }}>{event.title}</h1>
+    <div className="ws-header">
+      <div className="stack-sm" style={{ minWidth: 0 }}>
+        <div className="ws-title">
+          <h1>{event.title}</h1>
           <span className={`badge s-${event.status}`}>{EVENT_STATUS_LABELS[event.status]}</span>
         </div>
-        <div className="muted">
-          {fmtDate(event.startsAt)} · {fmtTime(event.startsAt)}–{fmtTime(event.endsAt)}
-          {event.venue ? ` · ${event.venue}` : ""}
-          {event.coordinatorName ? ` · ${event.coordinatorName}` : ""}
+        <div className="meta">
+          <span>
+            <Clock />
+            {fmtDate(event.startsAt)} · {fmtTime(event.startsAt)}–{fmtTime(event.endsAt)}
+          </span>
+          {event.venue && (
+            <span>
+              <MapPin />
+              {event.venue}
+            </span>
+          )}
+          {event.coordinatorName && (
+            <span>
+              <UserRound />
+              {event.coordinatorName}
+            </span>
+          )}
         </div>
       </div>
-      <div className="row">
+      <div className="ws-actions">
         {EVENT_STATUS_TRANSITIONS[event.status].map((to) => (
           <button
             key={to}
             disabled={busy}
-            className={to === "live" ? "btn-primary" : to === "archived" || to === "draft" ? "btn-ghost" : ""}
+            className={to === forward ? (to === "live" ? "btn-dark" : "btn-primary") : "btn-ghost"}
             onClick={() => transition(to)}
           >
+            {to === "live" && <Radio />}
             {TRANSITION_LABELS[`${event.status}>${to}`] ?? EVENT_STATUS_LABELS[to]}
           </button>
         ))}
@@ -291,31 +373,46 @@ function LiveSummary({ ws, timeline }: { ws: Workspace; timeline: ReturnType<typ
   const hasStarted = ws.items.some((i) => i.status !== "pending");
   const overall = timeline.plannedEnd && timeline.projectedEnd ? Math.round((timeline.projectedEnd - timeline.plannedEnd) / 60_000) : 0;
 
+  const counted = timeline.totalCount - timeline.skippedCount;
   return (
-    <div className="card live-bar">
-      <div className="stat">
-        <div className="k">Now</div>
+    <div className="summary">
+      <div className={`stat ${current ? "stat-live" : ""}`}>
+        <div className="k">
+          <Radio /> Now
+        </div>
         <div className="v">{current ? current.title : "—"}</div>
+        <div className="sub">{current ? `Started ${fmtTime(current.actualStart)}` : "Nothing running"}</div>
       </div>
       <div className="stat">
-        <div className="k">Next</div>
-        <div className="v">{next ? `${fmtTime(timeline.items.find((t) => t.id === next.id)?.projectedStart)} ${next.title}` : "—"}</div>
+        <div className="k">
+          <ChevronRight /> Next
+        </div>
+        <div className="v">{next ? next.title : "—"}</div>
+        <div className="sub">{next ? `Expected ${fmtTime(timeline.items.find((t) => t.id === next.id)?.projectedStart)}` : "End of program"}</div>
       </div>
       <div className="stat">
-        <div className="k">Schedule</div>
+        <div className="k">
+          <CalendarClock /> Schedule
+        </div>
         <div className={`v ${delay > 0 ? "late" : delay < 0 ? "early" : ""}`}>
           {hasStarted || delay > 0 ? (delay === 0 ? "On time" : delay > 0 ? `${delay} min behind` : `${-delay} min ahead`) : "Not started"}
+        </div>
+        <div className="sub">
+          Ends {fmtTime(timeline.projectedEnd)}
+          {overall ? ` (${fmtDelta(overall)})` : ""}
         </div>
       </div>
       <div className="stat">
         <div className="k">
-          Progress · ends {fmtTime(timeline.projectedEnd)}
-          {overall ? ` (${fmtDelta(overall)})` : ""}
+          <CheckSquare /> Progress
         </div>
         <div className="v">
-          {timeline.completedCount}/{timeline.totalCount - timeline.skippedCount} done
-          {timeline.skippedCount ? <span className="muted small"> · {timeline.skippedCount} skipped</span> : null}
+          {timeline.completedCount}/{counted} done
         </div>
+        <div className="progress ok">
+          <div style={{ width: `${counted ? (timeline.completedCount / counted) * 100 : 0}%` }} />
+        </div>
+        {timeline.skippedCount ? <div className="sub">{timeline.skippedCount} skipped</div> : null}
       </div>
     </div>
   );
@@ -343,7 +440,7 @@ function DetailsTab({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function remove() {
-    if (!confirm("Permanently delete this draft event and its program?")) return;
+    if (!(await confirmDialog({ title: "Delete this event?", message: "The draft event and its program are deleted permanently.", confirmLabel: "Delete event", danger: true }))) return;
     try {
       await api(`/api/events/${event.id}`, { method: "DELETE" });
       router.push("/events");
@@ -353,40 +450,56 @@ function DetailsTab({
   }
 
   return (
-    <div className="stack" style={{ maxWidth: 760 }}>
+    <div className="stack-lg" style={{ maxWidth: 780 }}>
       {offline ? (
         <div className="card stack">
-          <p className="muted small">Offline: event details can be edited when the connection returns. Remarks can be recorded now.</p>
+          <div className="notice">
+            <WifiOff />
+            <span>Offline: event details can be edited when the connection returns. Remarks can be recorded now.</span>
+          </div>
           <RemarksEditor eventId={event.id} value={event.remarks} label="Event remarks" disabled={readOnly} onError={onError} />
         </div>
       ) : (
-      <div className="card">
-        {saved && <div className="notice" style={{ marginBottom: 12 }}>Saved.</div>}
-        <EventForm
-          initial={initial}
-          submitLabel="Save changes"
-          disabled={readOnly}
-          onSubmit={async (v) => {
-            await api(`/api/events/${event.id}`, { method: "PATCH", body: { ...toPayload(v), version: event.version } });
-            setSaved(true);
-            setTimeout(() => setSaved(false), 2500);
-            await onSaved();
-          }}
-        />
-      </div>
+        <div className="card stack">
+          {saved && (
+            <div className="alert alert-ok">
+              <Info />
+              <span>Saved.</span>
+            </div>
+          )}
+          <EventForm
+            initial={initial}
+            submitLabel="Save changes"
+            disabled={readOnly}
+            onSubmit={async (v) => {
+              await api(`/api/events/${event.id}`, { method: "PATCH", body: { ...toPayload(v), version: event.version } });
+              setSaved(true);
+              setTimeout(() => setSaved(false), 2500);
+              await onSaved();
+            }}
+          />
+        </div>
       )}
-      <div className="card stack muted small">
-        <div>Created {fmtDateTime(event.createdAt)} · Last updated {fmtDateTime(event.updatedAt)} · Version {event.version}</div>
+      <div className="panel stack-sm muted small">
+        <div>
+          Created {fmtDateTime(event.createdAt)} · Last updated {fmtDateTime(event.updatedAt)} · Version {event.version}
+        </div>
         {event.wentLiveAt && <div>Went live {fmtDateTime(event.wentLiveAt)}</div>}
         {event.completedAt && <div>Completed {fmtDateTime(event.completedAt)}</div>}
       </div>
       {event.status === "draft" && !offline && (
-        <div className="card stack">
+        <div className="card stack" style={{ borderColor: "color-mix(in srgb, var(--danger) 30%, var(--border))" }}>
           <h3>Delete event</h3>
-          <p className="muted small">Only draft events can be deleted. Other events should be archived.</p>
-          {deleteError && <div className="error">{deleteError}</div>}
+          <p className="muted small">Only draft events can be deleted. Archive other events instead.</p>
+          {deleteError && (
+            <div className="error">
+              <AlertCircle />
+              <span>{deleteError}</span>
+            </div>
+          )}
           <div>
             <button className="btn-danger" onClick={remove}>
+              <Trash2 />
               Delete event
             </button>
           </div>
@@ -440,15 +553,29 @@ function ActivityTab({ eventId }: { eventId: string }) {
       .catch((e) => setError(errorMessage(e)));
   }, [eventId]);
 
-  if (error) return <div className="error">{error}</div>;
-  if (!rows) return <p className="muted">Loading…</p>;
+  if (error)
+    return (
+      <div className="error">
+        <AlertCircle />
+        <span>{error}</span>
+      </div>
+    );
+  if (!rows) return <div className="skeleton" style={{ height: 240 }} />;
+  if (!rows.length)
+    return (
+      <div className="card empty">
+        <Activity />
+        <span>No activity yet.</span>
+      </div>
+    );
   return (
-    <div className="card">
+    <div className="card card-flush">
       <ul className="activity">
         {rows.map((a) => (
-          <li key={a.id} className="spread">
-            <span>{describe(a)}</span>
-            <span className="muted small mono">
+          <li key={a.id}>
+            <span className="act-icon">{activityIcon(a.action)}</span>
+            <span className="small">{describe(a)}</span>
+            <span className="muted xsmall mono" style={{ textAlign: "right" }}>
               {a.userName ?? "system"} · {fmtDateTime(a.createdAt)}
             </span>
           </li>
@@ -456,4 +583,12 @@ function ActivityTab({ eventId }: { eventId: string }) {
       </ul>
     </div>
   );
+}
+
+function activityIcon(action: string) {
+  if (action.startsWith("file.")) return <FileText />;
+  if (action.startsWith("checklist.")) return <CheckSquare />;
+  if (action.startsWith("presentation.") || action.startsWith("readiness.") || action.startsWith("event.devices")) return <MonitorPlay />;
+  if (action.startsWith("item.")) return <ListOrdered />;
+  return <Activity />;
 }

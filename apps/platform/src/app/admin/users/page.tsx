@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AlertCircle, UserPlus } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { useMe } from "@/components/AppShell";
 import { fmtDate } from "@/lib/format";
 import type { UserRow } from "@/lib/types";
+import { confirmDialog, initials, PageHeader } from "@/components/ui";
 
 export default function UsersPage() {
   const me = useMe();
@@ -36,6 +38,11 @@ export default function UsersPage() {
   }
 
   async function toggle(u: UserRow) {
+    if (
+      u.isActive &&
+      !(await confirmDialog({ title: `Deactivate ${u.name}?`, message: "They are signed out and can no longer sign in. You can reactivate them later.", confirmLabel: "Deactivate", danger: true }))
+    )
+      return;
     try {
       await api(`/api/users/${u.id}`, { method: "PATCH", body: { isActive: !u.isActive } });
       load();
@@ -44,74 +51,94 @@ export default function UsersPage() {
     }
   }
 
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   return (
-    <div className="stack">
-      <h1>Users</h1>
-      {error && <div className="error">{error}</div>}
-      <div className="card" style={{ overflowX: "auto" }}>
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Role</th>
-              <th>Created</th>
-              <th>Status</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td>{u.name}</td>
-                <td>{u.email}</td>
-                <td>{u.role}</td>
-                <td>{fmtDate(u.createdAt)}</td>
-                <td>{u.isActive ? "Active" : <span className="muted">Deactivated</span>}</td>
-                <td>
-                  {u.id !== me.id && (
-                    <button className="btn-sm btn-ghost" onClick={() => toggle(u)}>
-                      {u.isActive ? "Deactivate" : "Reactivate"}
-                    </button>
-                  )}
-                </td>
+    <div>
+      <PageHeader title="Users" subtitle="People who can sign in to plan and run events." />
+      <div className="stack-lg">
+        {error && (
+          <div className="error">
+            <AlertCircle />
+            <span>{error}</span>
+          </div>
+        )}
+        <div className="card card-flush" style={{ overflowX: "auto" }}>
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Created</th>
+                <th>Status</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td>
+                    <div className="row-nowrap" style={{ gap: 10 }}>
+                      <span className="avatar">{initials(u.name)}</span>
+                      <div>
+                        <div className="cell-strong">
+                          {u.name}
+                          {u.id === me.id && <span className="muted"> (you)</span>}
+                        </div>
+                        <div className="muted xsmall">{u.email}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>{u.role === "admin" ? "Administrator" : "Coordinator"}</td>
+                  <td className="muted">{fmtDate(u.createdAt)}</td>
+                  <td>{u.isActive ? <span className="badge badge-ok">Active</span> : <span className="badge s-archived">Deactivated</span>}</td>
+                  <td style={{ textAlign: "right" }}>
+                    {u.id !== me.id && (
+                      <button className={`btn-sm ${u.isActive ? "btn-ghost" : ""}`} onClick={() => toggle(u)}>
+                        {u.isActive ? "Deactivate" : "Reactivate"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <form className="card stack-lg" onSubmit={create} style={{ maxWidth: 760 }}>
+          <div className="card-head">
+            <h3>
+              <UserPlus className="card-title-icon" /> Add user
+            </h3>
+          </div>
+          <fieldset disabled={busy} className="stack">
+            <div className="grid-2">
+              <label>
+                Name
+                <input required value={form.name} onChange={set("name")} />
+              </label>
+              <label>
+                Email
+                <input type="email" required value={form.email} onChange={set("email")} />
+              </label>
+              <label>
+                Initial password
+                <input type="password" required minLength={10} autoComplete="new-password" value={form.password} onChange={set("password")} />
+                <span className="hint">At least 10 characters. Share it privately.</span>
+              </label>
+              <label>
+                Role
+                <select value={form.role} onChange={set("role")}>
+                  <option value="coordinator">Event coordinator</option>
+                  <option value="admin">Administrator</option>
+                </select>
+              </label>
+            </div>
+            <div>
+              <button className="btn-primary">Create user</button>
+            </div>
+          </fieldset>
+        </form>
       </div>
-      <form className="card stack" onSubmit={create} style={{ maxWidth: 760 }}>
-        <h2>Add user</h2>
-        <fieldset disabled={busy} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
-          <div className="grid-2">
-            <label>
-              Name
-              <input required value={form.name} onChange={set("name")} />
-            </label>
-            <label>
-              Email
-              <input type="email" required value={form.email} onChange={set("email")} />
-            </label>
-            <label>
-              Initial password (min 10 characters)
-              <input type="password" required minLength={10} autoComplete="new-password" value={form.password} onChange={set("password")} />
-            </label>
-            <label>
-              Role
-              <select value={form.role} onChange={set("role")}>
-                <option value="coordinator">Event coordinator</option>
-                <option value="admin">Administrator</option>
-              </select>
-            </label>
-          </div>
-          <div>
-            <button className="btn-primary">Create user</button>
-          </div>
-        </fieldset>
-      </form>
     </div>
   );
 }

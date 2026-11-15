@@ -33,7 +33,7 @@ export function Timeline({
   const byId = new Map(items.map((i) => [i.id, i]));
 
   return (
-    <div className="stack" style={{ gap: 4 }}>
+    <div className="stack-sm">
       <div className="tl-axis">
         <div />
         <div>
@@ -68,12 +68,22 @@ export function Timeline({
           );
         })}
       </div>
-      <div className="row muted small" style={{ gap: 14 }}>
-        <span>▭ planned</span>
-        <span style={{ color: "var(--ok)" }}>■ done</span>
-        <span style={{ color: "var(--live)" }}>■ running</span>
-        <span style={{ color: "var(--warn)" }}>┅ expected (late)</span>
-        <span style={{ color: "var(--live)" }}>│ now</span>
+      <div className="tl-legend" style={{ marginTop: 6 }}>
+        <span>
+          <i style={{ border: "1px solid var(--border-strong)", background: "var(--surface)" }} /> Planned
+        </span>
+        <span>
+          <i style={{ background: "var(--ok)" }} /> Done
+        </span>
+        <span>
+          <i style={{ background: "var(--live)" }} /> Running
+        </span>
+        <span>
+          <i style={{ border: "1.5px dashed var(--warn)" }} /> Expected (late)
+        </span>
+        <span>
+          <i style={{ width: 2, height: 12, background: "var(--live)" }} /> Now
+        </span>
       </div>
     </div>
   );

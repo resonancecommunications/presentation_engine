@@ -12,6 +12,7 @@ import { GET as listEvents } from "@/app/api/events/route";
 import { POST as uploadVersion } from "@/app/api/files/[fileId]/versions/route";
 import { GET as eventDevices, PUT as assignDevices } from "@/app/api/events/[id]/devices/route";
 import { GET as myEvents } from "@/app/api/devices/me/events/route";
+import { GET as myEvent } from "@/app/api/devices/me/events/[id]/route";
 import { POST as heartbeat } from "@/app/api/devices/heartbeat/route";
 import { GET as workspace } from "@/app/api/events/[id]/route";
 import { call, createUserAndLogin, SAMPLES, setupTestDb } from "./helpers";
@@ -161,6 +162,25 @@ describe("event assignment", () => {
 
     await assign([]);
     expect((await call(manifest, { params: { id: eventId }, headers: h })).status).toBe(403);
+  });
+
+  it("tells a device an event's status: assigned (archived too) or synced before; nothing else", async () => {
+    const { device, token } = await register();
+    const h = bearer(token);
+    const status = async () => {
+      const r = await call(myEvent, { params: { id: eventId }, headers: h });
+      return r.status === 200 ? r.data.event.status : r.status;
+    };
+    expect(await status()).toBe(404); // never assigned
+
+    await assign([device.id]);
+    expect(await status()).toBe("draft");
+    await call(syncReport, { body: { eventId, revision: "x", files: [{ fileId, version: 1, status: "synced" }] }, headers: h });
+
+    await assign([]); // unassigned, but it still holds files from the event
+    expect(await status()).toBe("draft");
+    const other = await register("Other PC");
+    expect((await call(myEvent, { params: { id: eventId }, headers: bearer(other.token) })).status).toBe(404);
   });
 
   it("rejects revoked or unknown devices in assignments", async () => {

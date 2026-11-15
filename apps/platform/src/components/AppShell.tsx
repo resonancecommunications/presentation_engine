@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
+import { CalendarDays, LogOut, Menu as MenuIcon, MonitorSmartphone, Users } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import type { Me } from "@/lib/types";
 import { SyncBadge } from "./SyncBadge";
+import { DialogHost, initials, Wordmark } from "./ui";
 
 const ME_KEY = "resonance.me";
 
@@ -15,6 +17,7 @@ export const useMe = () => useContext(MeContext);
 /** Authenticated page frame: loads the current user (redirects to /login on 401). */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
+  const [navOpen, setNavOpen] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
@@ -43,6 +46,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  useEffect(() => setNavOpen(false), [pathname]);
+
   async function logout() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => {});
     try {
@@ -53,32 +58,69 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.location.href = "/login";
   }
 
-  if (!me) return <div className="center-screen muted">Loading…</div>;
+  if (!me) {
+    return (
+      <div className="center-screen">
+        <div className="spinner" aria-label="Loading" />
+      </div>
+    );
+  }
 
-  const link = (href: string, label: string) => (
+  const link = (href: string, label: string, icon: React.ReactNode) => (
     <Link href={href} className={pathname.startsWith(href) ? "active" : ""}>
+      {icon}
       {label}
     </Link>
   );
 
   return (
     <MeContext.Provider value={me}>
-      <header className="topbar">
-        <Link href="/events" className="brand">
-          RESONANCE
-        </Link>
-        <nav>
-          {link("/events", "Events")}
-          {me.role === "admin" && link("/admin/users", "Users")}
-          {me.role === "admin" && link("/admin/devices", "Devices")}
-        </nav>
-        <SyncBadge />
-        <Link href="/account" className="who">{me.name}</Link>
-        <button className="btn-ghost btn-sm" onClick={logout}>
-          Sign out
-        </button>
-      </header>
-      <main className="container">{children}</main>
+      <div className={`app ${navOpen ? "nav-open" : ""}`}>
+        <header className="mobile-bar">
+          <button className="btn-ghost btn-icon" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
+            <MenuIcon />
+          </button>
+          <Wordmark href="/events" />
+          <div className="grow">
+            <SyncBadge testId="sync-badge-mobile" />
+          </div>
+        </header>
+        <div className="scrim" onClick={() => setNavOpen(false)} />
+
+        <aside className="sidebar" aria-label="Main navigation">
+          <Wordmark href="/events" />
+          <nav className="nav">
+            {link("/events", "Events", <CalendarDays />)}
+            {me.role === "admin" && (
+              <>
+                <div className="nav-label eyebrow">Administration</div>
+                {link("/admin/users", "Users", <Users />)}
+                {link("/admin/devices", "Devices", <MonitorSmartphone />)}
+              </>
+            )}
+          </nav>
+          <div className="sidebar-foot">
+            <SyncBadge />
+            <div className="row-nowrap">
+              <Link href="/account" className="user-chip grow">
+                <span className="avatar">{initials(me.name)}</span>
+                <span className="who">
+                  <strong className="truncate">{me.name}</strong>
+                  <span>{me.role === "admin" ? "Administrator" : "Coordinator"}</span>
+                </span>
+              </Link>
+              <button className="btn-ghost btn-icon btn-sm" onClick={logout} aria-label="Sign out" title="Sign out">
+                <LogOut />
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <main className="main">
+          <div className="container">{children}</div>
+        </main>
+      </div>
+      <DialogHost />
     </MeContext.Provider>
   );
 }

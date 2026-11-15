@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { access, mkdir, statfs } from "node:fs/promises";
-import type { LocalEventSummary, ReceiverState, ReceiverStorage } from "@resonance/shared";
+import { PURGEABLE_EVENT_STATUSES, type LocalEventSummary, type ReceiverState, type ReceiverStorage } from "@resonance/shared";
 import { LocalStore, statOrNull } from "../localStore.ts";
 import type { PlatformClient } from "../platformClient.ts";
 import { reportVerification, syncEvent, verifyEvent, type VerifyResult } from "../sync.ts";
@@ -21,6 +21,16 @@ export async function storageInfo(dataDir: string): Promise<ReceiverStorage> {
     return { dataDir, writable, freeBytes: Number(s.bavail) * Number(s.bsize), totalBytes: Number(s.blocks) * Number(s.bsize) };
   } catch {
     return { dataDir, writable, freeBytes: null, totalBytes: null };
+  }
+}
+
+/** A purge the receiver refused, with the HTTP status to answer. */
+export class PurgeRefused extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
   }
 }
 
@@ -91,6 +101,37 @@ export class Scheduler {
         void this.heartbeat();
       }
       return result;
+    });
+  }
+
+  /**
+   * Deletes an event's files from this computer, at the operator's request.
+   * Allowed only when the platform confirms, right now, that the event is
+   * completed (or archived): the decision belongs to the platform, so this
+   * needs a connection. The platform is told the files are gone.
+   */
+  purgeEvent(eventId: string): Promise<void> {
+    return this.exclusive(async () => {
+      const manifest = await this.store.readManifest(eventId);
+      if (!manifest) throw new PurgeRefused(404, "This event is not stored on this computer");
+      if (!this.client) throw new PurgeRefused(409, "This computer is not connected to a platform, so it cannot confirm that the event is completed");
+      let status: string;
+      try {
+        status = (await this.client.getMyEvent(eventId)).status;
+      } catch (err) {
+        throw new PurgeRefused(503, `Could not confirm the event with the platform (${(err as Error).message}). Try again when online.`);
+      }
+      if (!PURGEABLE_EVENT_STATUSES.includes(status)) {
+        throw new PurgeRefused(409, `Files can be removed once the event is marked Completed on the platform (it is now ${status.replace("_", " ")})`);
+      }
+      if (this.state.current?.eventId === eventId) throw new PurgeRefused(409, "A file from this event is on screen. Close it first.");
+      await this.store.purgeEvent(eventId, manifest.event.title);
+      await this.client
+        .reportSync({ eventId, revision: manifest.revision, files: manifest.files.map((f) => ({ fileId: f.fileId, version: f.version, status: "missing" as const })) })
+        .catch(() => {});
+      await this.refreshSummaries();
+      this.changed();
+      void this.heartbeat();
     });
   }
 
@@ -182,11 +223,13 @@ export class Scheduler {
     const out: LocalEventSummary[] = [];
     for (const m of manifests) {
       let synced = 0;
+      let sizeBytes = 0;
       let ready = true;
       for (const f of m.files) {
         const local = m.local.files[f.fileId];
         const st = await statOrNull(this.store.filePath(m.event.id, f));
         const ok = local?.status === "synced" && st?.size === f.sizeBytes;
+        if (st) sizeBytes += st.size;
         if (ok) synced++;
         else if (f.required) ready = false;
       }
@@ -199,6 +242,8 @@ export class Scheduler {
         totalFiles: m.files.length,
         syncedFiles: synced,
         ready,
+        status: m.event.status,
+        sizeBytes,
       });
     }
     this.state.events = out;

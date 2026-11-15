@@ -10,6 +10,8 @@ import type { EventManifest, FileCategory, SyncReport } from "@resonance/shared"
 import { LocalStore } from "../src/localStore.ts";
 import { PlatformClient } from "../src/platformClient.ts";
 import { syncEvent, verifyEvent } from "../src/sync.ts";
+import { Scheduler } from "../src/service/scheduler.ts";
+import { initialTimer, type ReceiverState } from "@resonance/shared";
 
 /**
  * A minimal stand-in for the platform's receiver-facing API (manifest,
@@ -39,6 +41,8 @@ class FakePlatform {
   downloads = 0;
   /** Cut the response after N bytes (simulates a dropped connection). */
   cutAfter: number | null = null;
+  /** Event status on the platform. */
+  status = "ready";
   server!: http.Server;
   url = "";
 
@@ -58,7 +62,7 @@ class FakePlatform {
       manifestVersion: 1,
       revision: sha(Buffer.from(JSON.stringify(this.files.map((f) => [f.fileId, f.version])))).slice(0, 32),
       generatedAt: new Date().toISOString(),
-      event: { id: EVENT_ID, title: "Test Event", venue: null, startsAt: "2026-12-01T09:00:00.000Z", endsAt: "2026-12-01T17:00:00.000Z", status: "ready" },
+      event: { id: EVENT_ID, title: "Test Event", venue: null, startsAt: "2026-12-01T09:00:00.000Z", endsAt: "2026-12-01T17:00:00.000Z", status: this.status },
       items: [],
       files: this.files.map((f) => ({
         fileId: f.fileId,
@@ -83,6 +87,11 @@ class FakePlatform {
     const url = new URL(req.url!, this.url);
     if (url.pathname === `/api/events/${EVENT_ID}/manifest`) {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(this.manifest()));
+      return;
+    }
+    if (url.pathname === `/api/devices/me/events/${EVENT_ID}`) {
+      const e = this.manifest().event;
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ event: { id: e.id, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, status: e.status } }));
       return;
     }
     const m = /^\/api\/files\/([^/]+)\/content$/.exec(url.pathname);
@@ -308,4 +317,71 @@ it("ignores stray directories when listing local events", async () => {
   await mkdir(path.join(dataDir, "Events", "not-an-event"), { recursive: true });
   const events = await store.listEvents();
   expect(events.map((e) => e.event.id)).toEqual([EVENT_ID]);
+});
+
+describe("removing a completed event from this computer", () => {
+  const newState = (): ReceiverState => ({
+    receiver: { version: "test", deviceName: null, platformConfigured: true, platformOnline: true, lastSyncAt: null, syncing: false, syncError: null },
+    display: { connected: false, screens: null, needsInteraction: false },
+    current: null,
+    holding: { active: false, message: null },
+    timer: initialTimer(),
+    events: [],
+    controllers: 0,
+  });
+  const scheduler = (state = newState(), c: PlatformClient | null = client) =>
+    new Scheduler(state, store, c, () => {}, { syncIntervalMs: 60_000, heartbeatMs: 60_000, controlUrls: () => [] });
+  const exists = (p: string) => readdir(p).then(() => true, () => false);
+
+  it("is refused until the platform marks the event completed", async () => {
+    platform.files = [file("deck.pdf", "document", "deck")];
+    await syncEvent(client, store, EVENT_ID);
+    platform.status = "live";
+    await expect(scheduler().purgeEvent(EVENT_ID)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/marked Completed/) });
+    expect(await exists(eventDir())).toBe(true);
+  });
+
+  it("is refused while the platform cannot confirm it (offline or no platform)", async () => {
+    platform.files = [file("deck.pdf", "document", "deck")];
+    await syncEvent(client, store, EVENT_ID);
+    platform.status = "completed";
+    await expect(scheduler(newState(), new PlatformClient("http://127.0.0.1:9", TOKEN)).purgeEvent(EVENT_ID)).rejects.toMatchObject({ status: 503 });
+    await expect(scheduler(newState(), null).purgeEvent(EVENT_ID)).rejects.toMatchObject({ status: 409 });
+    expect(await exists(eventDir())).toBe(true);
+  });
+
+  it("is refused while one of its files is on screen", async () => {
+    const f = file("deck.pdf", "document", "deck");
+    platform.files = [f];
+    await syncEvent(client, store, EVENT_ID);
+    platform.status = "completed";
+    const state = newState();
+    state.current = { eventId: EVENT_ID, fileId: f.fileId, itemId: null, name: "deck.pdf", category: "document", page: 1, pageCount: 1, playback: "idle", position: null, duration: null, volume: null, zoom: "fit", error: null };
+    await expect(scheduler(state).purgeEvent(EVENT_ID)).rejects.toMatchObject({ message: expect.stringMatching(/on screen/) });
+  });
+
+  it("deletes the files, tells the platform, and is not downloaded again unless the event is reopened", async () => {
+    const f = file("deck.pdf", "document", "deck");
+    platform.files = [f];
+    await syncEvent(client, store, EVENT_ID);
+    platform.status = "completed";
+    const state = newState();
+    await scheduler(state).purgeEvent(EVENT_ID);
+
+    expect(await exists(eventDir())).toBe(false);
+    expect(state.events).toEqual([]);
+    expect(platform.reports.at(-1)?.files).toEqual([{ fileId: f.fileId, version: 1, status: "missing" }]);
+
+    const downloads = platform.downloads;
+    const r = await syncEvent(client, store, EVENT_ID); // still completed: stays deleted
+    expect(r.total).toBe(0);
+    expect(await exists(eventDir())).toBe(false);
+    expect(platform.downloads).toBe(downloads);
+
+    platform.status = "live"; // reopened on the platform
+    await syncEvent(client, store, EVENT_ID);
+    expect(platform.downloads).toBe(downloads + 1);
+    expect((await store.readManifest(EVENT_ID))?.local.files[f.fileId]?.status).toBe("synced");
+    expect(await store.isPurged(EVENT_ID)).toBe(false);
+  });
 });

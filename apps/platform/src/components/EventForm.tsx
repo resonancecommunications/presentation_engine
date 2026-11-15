@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AlertCircle } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { fromLocalInput, toLocalInput } from "@/lib/format";
 import type { EventRow, UserRow } from "@/lib/types";
@@ -86,19 +87,24 @@ export function EventForm({
 
   return (
     <form className="stack" onSubmit={submit}>
-      {error && <div className="error">{error}</div>}
-      <fieldset disabled={disabled || busy} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+      {error && (
+        <div className="error">
+          <AlertCircle />
+          <span>{error}</span>
+        </div>
+      )}
+      <fieldset disabled={disabled || busy} className="stack-lg">
         <label>
-          Title *
+          Title
           <input required maxLength={200} value={v.title} onChange={set("title")} />
         </label>
         <div className="grid-2">
           <label>
-            Starts *
+            Starts
             <input type="datetime-local" required value={v.startsAt} onChange={set("startsAt")} />
           </label>
           <label>
-            Ends *
+            Ends
             <input type="datetime-local" required value={v.endsAt} min={v.startsAt} onChange={set("endsAt")} />
           </label>
         </div>
@@ -110,7 +116,7 @@ export function EventForm({
           <label>
             Assigned coordinator
             <select value={v.coordinatorId} onChange={set("coordinatorId")}>
-              <option value="">— Unassigned —</option>
+              <option value="">Unassigned</option>
               {users.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name}
@@ -125,9 +131,10 @@ export function EventForm({
         </label>
         <label>
           Event remarks
+          <span className="hint">Notes for the team running the event.</span>
           <textarea maxLength={10000} value={v.remarks} onChange={set("remarks")} />
         </label>
-        <div>
+        <div className="row" style={{ paddingTop: 4 }}>
           <button className="btn-primary">{busy ? "Saving…" : submitLabel}</button>
         </div>
       </fieldset>

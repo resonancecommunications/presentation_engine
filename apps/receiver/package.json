@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Resonance Presentation Receiver \u2014 runs on the presentation computer",
+  "description": "Resonance Presentation Receiver — runs on the presentation computer",
   "bin": {
     "resonance-receiver": "./src/cli.ts"
   },
@@ -19,8 +19,10 @@
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.4.0",
     "@resonance/shared": "workspace:*",
+    "@resonance/ui": "workspace:^",
     "esbuild": "0.28.2",
     "fflate": "0.8.3",
+    "lucide": "1.73.0",
     "pdfjs-dist": "6.5.438",
     "ws": "8.23.0",
     "zod": "^4.6.7"

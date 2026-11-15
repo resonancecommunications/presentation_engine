@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { ArrowDown, ArrowUp, Check, CirclePause, ListOrdered, Pencil, Play, Plus, RotateCcw, SkipForward, StickyNote, Trash2, X, AlertCircle } from "lucide-react";
+import { confirmDialog } from "@/components/ui";
+import { FileIcon } from "@/components/fileIcons";
 import {
   ITEM_STATUS_LABELS,
   type ItemStatus,
@@ -67,8 +70,14 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, offline
     : defaultStart;
 
   return (
-    <div className="stack">
-      {items.length === 0 && <div className="card muted">No program items yet. Add the first one below.</div>}
+    <div className="program">
+      {items.length === 0 && (
+        <div className="card empty">
+          <ListOrdered />
+          <strong>No program items yet</strong>
+          <span>Add the first item below: a title, a start time and how long it runs.</span>
+        </div>
+      )}
       {items.map((item, index) => (
         <ItemCard
           key={item.id}
@@ -127,13 +136,13 @@ function ItemCard({
   const [editing, setEditing] = useState(false);
   const s = item.status;
 
-  const actions: { label: string; to: ItemStatus; cls: string }[] = [];
-  if (s === "pending" || s === "delayed" || s === "skipped") actions.push({ label: "▶ Start", to: "in_progress", cls: "btn-primary" });
-  if (s === "in_progress") actions.push({ label: "✓ Complete", to: "completed", cls: "btn-ok" });
-  if (s === "pending") actions.push({ label: "Delay", to: "delayed", cls: "btn-warn" });
-  if (s === "pending" || s === "delayed" || s === "in_progress") actions.push({ label: "Skip", to: "skipped", cls: "btn-ghost" });
-  if (s === "completed") actions.push({ label: "Reopen", to: "in_progress", cls: "btn-ghost" });
-  if (s !== "pending" && s !== "delayed") actions.push({ label: "Reset", to: "pending", cls: "btn-ghost" });
+  const actions: { label: string; to: ItemStatus; cls: string; icon: React.ReactNode }[] = [];
+  if (s === "pending" || s === "delayed" || s === "skipped") actions.push({ label: "Start", to: "in_progress", cls: "btn-primary", icon: <Play /> });
+  if (s === "in_progress") actions.push({ label: "Complete", to: "completed", cls: "btn-ok", icon: <Check /> });
+  if (s === "pending") actions.push({ label: "Delay", to: "delayed", cls: "btn-warn", icon: <CirclePause /> });
+  if (s === "pending" || s === "delayed" || s === "in_progress") actions.push({ label: "Skip", to: "skipped", cls: "btn-ghost", icon: <SkipForward /> });
+  if (s === "completed") actions.push({ label: "Reopen", to: "in_progress", cls: "btn-ghost", icon: <RotateCcw /> });
+  if (s !== "pending" && s !== "delayed") actions.push({ label: "Reset", to: "pending", cls: "btn-ghost", icon: <RotateCcw /> });
 
   return (
     <div className={`card item st-${s} ${isNext ? "is-next" : ""}`}>
@@ -142,8 +151,8 @@ function ItemCard({
           <div className="planned">{fmtTime(item.plannedStart)}</div>
           <div className="muted small">{fmtDuration(item.durationMinutes)}</div>
         </div>
-        <div className="stack" style={{ gap: 4 }}>
-          <div className="row" style={{ gap: 8 }}>
+        <div className="stack-sm" style={{ minWidth: 0 }}>
+          <div className="row">
             <span className="item-title">{item.title}</span>
             <span className={`badge s-${s}`}>{ITEM_STATUS_LABELS[s]}</span>
             {isNext && <span className="badge s-ready">Next</span>}
@@ -155,40 +164,48 @@ function ItemCard({
                 const f = files.find((x) => x.id === fid);
                 return f ? (
                   <span key={fid} className="chip" title={`${FILE_CATEGORY_LABELS[f.category]} · v${f.currentVersion}`}>
+                    <FileIcon category={f.category} />
                     {f.displayName}
                   </span>
                 ) : null;
               })}
             </div>
           )}
-          {item.description && <div className="small">{item.description}</div>}
-          {item.remarks && <div className="small notice">Remarks: {item.remarks}</div>}
+          {item.description && <div className="small text-2">{item.description}</div>}
+          {item.remarks && (
+            <div className="remark">
+              <StickyNote />
+              <span>{item.remarks}</span>
+            </div>
+          )}
         </div>
         {!readOnly && (
           <div className="item-actions">
             {actions.map((a) => (
               <button key={a.label} className={`btn-sm ${a.cls}`} disabled={busy} onClick={() => onStatus(a.to)}>
+                {a.icon}
                 {a.label}
               </button>
             ))}
             {!offline && (
               <>
-                <button className="btn-sm btn-ghost" disabled={busy || !canUp} onClick={() => onMove(-1)} aria-label="Move up">
-                  ↑
+                <button className="btn-sm btn-ghost btn-icon" disabled={busy || !canUp} onClick={() => onMove(-1)} aria-label="Move up">
+                  <ArrowUp />
                 </button>
-                <button className="btn-sm btn-ghost" disabled={busy || !canDown} onClick={() => onMove(1)} aria-label="Move down">
-                  ↓
+                <button className="btn-sm btn-ghost btn-icon" disabled={busy || !canDown} onClick={() => onMove(1)} aria-label="Move down">
+                  <ArrowDown />
                 </button>
               </>
             )}
-            <button className="btn-sm btn-ghost" onClick={() => setEditing((e) => !e)}>
+            <button className={`btn-sm ${editing ? "is-active" : ""}`} onClick={() => setEditing((e) => !e)}>
+              {editing ? <X /> : offline ? <StickyNote /> : <Pencil />}
               {editing ? "Close" : offline ? "Remarks" : "Edit"}
             </button>
           </div>
         )}
       </div>
       {editing && offline && (
-        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
+        <div className="editor">
           <RemarksEditor eventId={eventId} itemId={item.id} value={item.remarks} label="Coordinator remarks" onError={onError} />
         </div>
       )}
@@ -243,7 +260,7 @@ function TimingLine({ item, t }: { item: ItemRow; t: TimelineItemResult | undefi
   }
   if (parts.length === 0) return null;
   return (
-    <div className="row small muted mono" style={{ gap: 10 }}>
+    <div className="timing mono">
       {parts}
     </div>
   );
@@ -315,7 +332,7 @@ function ItemEditor({
   }
 
   async function remove() {
-    if (!confirm(`Delete "${item.title}" from the program?`)) return;
+    if (!(await confirmDialog({ title: `Delete “${item.title}”?`, message: "It is removed from the program. Its files stay in the Files tab.", confirmLabel: "Delete item", danger: true }))) return;
     setBusy(true);
     try {
       await api(`/api/events/${eventId}/items/${item.id}`, { method: "DELETE" });
@@ -329,8 +346,8 @@ function ItemEditor({
   const started = item.status !== "pending" && item.status !== "delayed" && item.status !== "skipped";
 
   return (
-    <form className="stack" style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }} onSubmit={save}>
-      <fieldset disabled={busy} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+    <form className="editor" onSubmit={save}>
+      <fieldset disabled={busy} className="stack">
         <label>
           Title
           <input required maxLength={200} value={v.title} onChange={set("title")} />
@@ -366,17 +383,27 @@ function ItemEditor({
           <textarea maxLength={5000} value={v.remarks} onChange={set("remarks")} />
         </label>
         <div className="stack" style={{ gap: 6 }}>
-          <span className="muted small">Files for this item (in presentation order)</span>
+          <span className="small strong text-2">Files for this item, in presentation order</span>
           {files.length === 0 && <span className="muted small">No files uploaded yet — use the Files tab.</span>}
           {assigned.map((id, i) => {
             const f = files.find((x) => x.id === id);
             if (!f) return null;
             return (
-              <div key={id} className="row" style={{ gap: 6 }}>
-                <span className="chip">{i + 1}. {f.displayName}</span>
-                <button type="button" className="btn-sm btn-ghost" disabled={i === 0} onClick={() => moveFile(id, -1)} aria-label="Move file up">↑</button>
-                <button type="button" className="btn-sm btn-ghost" disabled={i === assigned.length - 1} onClick={() => moveFile(id, 1)} aria-label="Move file down">↓</button>
-                <button type="button" className="btn-sm btn-ghost" onClick={() => toggleFile(id)}>Remove</button>
+              <div key={id} className="row" style={{ gap: 4 }}>
+                <span className="chip">
+                  <span className="muted mono">{i + 1}</span>
+                  <FileIcon category={f.category} />
+                  {f.displayName}
+                </span>
+                <button type="button" className="btn-sm btn-ghost btn-icon" disabled={i === 0} onClick={() => moveFile(id, -1)} aria-label="Move file up">
+                  <ArrowUp />
+                </button>
+                <button type="button" className="btn-sm btn-ghost btn-icon" disabled={i === assigned.length - 1} onClick={() => moveFile(id, 1)} aria-label="Move file down">
+                  <ArrowDown />
+                </button>
+                <button type="button" className="btn-sm btn-ghost btn-icon" onClick={() => toggleFile(id)} aria-label={`Remove ${f.displayName}`}>
+                  <X />
+                </button>
               </div>
             );
           })}
@@ -388,7 +415,7 @@ function ItemEditor({
               }}
               aria-label="Add a file"
             >
-              <option value="">+ Add a file…</option>
+              <option value="">Add a file…</option>
               {files
                 .filter((f) => !assigned.includes(f.id))
                 .map((f) => (
@@ -402,6 +429,7 @@ function ItemEditor({
         <div className="spread">
           <button className="btn-primary">{busy ? "Saving…" : "Save item"}</button>
           <button type="button" className="btn-danger" onClick={remove}>
+            <Trash2 />
             Delete item
           </button>
         </div>
@@ -442,21 +470,29 @@ function AddItemForm({ eventId, defaultStart, onAdded }: { eventId: string; defa
   return (
     <form className="card stack" onSubmit={add}>
       <h3>Add program item</h3>
-      {error && <div className="error">{error}</div>}
-      <fieldset disabled={busy} className="row" style={{ border: 0, padding: 0, margin: 0, alignItems: "flex-end" }}>
+      {error && (
+        <div className="error">
+          <AlertCircle />
+          <span>{error}</span>
+        </div>
+      )}
+      <fieldset disabled={busy} className="add-row">
         <label className="grow" style={{ minWidth: 200 }}>
           Title
           <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Opening remarks" />
         </label>
-        <label>
+        <label style={{ width: 230 }}>
           Planned start
           <input type="datetime-local" required value={start || defaultStart} onChange={(e) => setStart(e.target.value)} />
         </label>
-        <label style={{ width: 120 }}>
+        <label style={{ width: 110 }}>
           Minutes
           <input type="number" min={0} max={1440} required value={duration} onChange={(e) => setDuration(e.target.value)} />
         </label>
-        <button className="btn-primary">Add</button>
+        <button className="btn-primary">
+          <Plus />
+          Add
+        </button>
       </fieldset>
     </form>
   );

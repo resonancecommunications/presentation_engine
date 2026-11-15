@@ -1,0 +1,116 @@
+/*
+ * Resonance design tokens.
+ *
+ * Light theme on :root (admin portal). Add `theme-dark` to <body> for the
+ * venue-facing control apps (tablet live control, operator console).
+ * Brand: Resonance teal #01d2b2 on near-black ink and deep green.
+ */
+:root {
+  /* type: Ethiopic fallbacks cover Amharic titles (the brand fonts have no Ethiopic glyphs) */
+  --font-ui: "IBM Plex Sans Variable", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Ethiopic", Kefa, Nyala, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", var(--font-ui);
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.625rem;
+  --text-2xl: 2.125rem;
+
+  /* brand */
+  --teal: #01d2b2;
+  --teal-strong: #00b89c;
+  --ink: #0b0f0d;
+  --deep: #03140f;
+  --deep-2: #062a22;
+
+  /* surfaces & text (light) */
+  --bg: #f5f7f6;
+  --surface: #ffffff;
+  --surface-2: #f2f5f4;
+  --surface-3: #e7ecea;
+  --border: #e1e7e4;
+  --border-strong: #c9d2ce;
+  --text: #0d1311;
+  --text-2: #3f4945;
+  --muted: #65706b;
+  --overlay: rgb(3 20 15 / 0.45);
+
+  /* accent: teal fill carries dark ink text (white on teal fails contrast) */
+  --accent: var(--teal);
+  --accent-hover: var(--teal-strong);
+  --accent-ink: #03140f;
+  --accent-text: #00796a; /* teal as text on light surfaces (5:1) */
+  --accent-soft: #e3f8f4;
+  --ring: 0 0 0 3px rgb(1 210 178 / 0.35);
+
+  /* status: solid (fills, dots), text (readable on surface), soft (tinted backgrounds) */
+  --ok: #16a34a;
+  --ok-text: #15803d;
+  --ok-soft: #e8f6ec;
+  --warn: #f59e0b;
+  --warn-text: #a15c00;
+  --warn-soft: #fdf3e1;
+  --danger: #e5484d;
+  --danger-text: #c62a2f;
+  --danger-soft: #fdecec;
+  --info: #3b82f6;
+  --info-text: #1d5fd1;
+  --info-soft: #e9f1fe;
+  --live: #e5484d;
+
+  /* shape & depth */
+  --r-sm: 6px;
+  --r: 10px;
+  --r-lg: 14px;
+  --r-xl: 20px;
+  --shadow-xs: 0 1px 2px rgb(13 19 17 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(13 19 17 / 0.05), 0 2px 6px rgb(13 19 17 / 0.04);
+  --shadow-md: 0 2px 4px rgb(13 19 17 / 0.05), 0 8px 24px rgb(13 19 17 / 0.08);
+  --shadow-lg: 0 12px 40px rgb(13 19 17 / 0.18);
+
+  /* touch */
+  --tap: 44px;
+  --tap-sm: 34px;
+
+  color-scheme: light;
+}
+
+.theme-dark {
+  --bg: #060908;
+  --surface: #0e1311;
+  --surface-2: #151b19;
+  --surface-3: #1d2421;
+  --border: #212a26;
+  --border-strong: #2e3934;
+  --text: #edf2f0;
+  --text-2: #b9c3bf;
+  --muted: #8b9692;
+  --overlay: rgb(0 0 0 / 0.6);
+
+  --accent-text: #2ee6c8;
+  --accent-soft: rgb(1 210 178 / 0.14);
+
+  --ok: #22c55e;
+  --ok-text: #4ade80;
+  --ok-soft: rgb(34 197 94 / 0.14);
+  --warn: #f5a524;
+  --warn-text: #fbbf4d;
+  --warn-soft: rgb(245 165 36 / 0.14);
+  --danger: #ef4f55;
+  --danger-text: #ff7a7f;
+  --danger-soft: rgb(239 79 85 / 0.15);
+  --info: #4f8ff7;
+  --info-text: #7fb0ff;
+  --info-soft: rgb(79 143 247 / 0.15);
+  --live: #ef4f55;
+
+  --shadow-xs: none;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 8px 24px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 16px 48px rgb(0 0 0 / 0.6);
+
+  color-scheme: dark;
+}

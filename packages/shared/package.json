@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./timer": "./src/timer.ts" },
+  "exports": { ".": "./src/index.ts", "./timer": "./src/timer.ts", "./purge": "./src/purge.ts" },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

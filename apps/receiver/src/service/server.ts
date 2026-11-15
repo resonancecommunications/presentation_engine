@@ -37,6 +37,8 @@ const ASSETS: Record<string, string> = {
 };
 /** Code-split chunks of the viewer (lazy-loaded renderers). */
 const CHUNK = /^chunks\/[A-Za-z0-9_-]+\.js$/;
+/** Bundled brand fonts (served locally: the venue network may have no internet). */
+const FONT = /^fonts\/[A-Za-z0-9_-]+\.woff2$/;
 const UUID = /^[0-9a-f-]{36}$/i;
 const pairSchema = z.object({ pin: z.string().regex(/^\d{6}$/), name: z.string().max(80).optional() });
 
@@ -50,6 +52,8 @@ export function createReceiverServer(opts: {
   verify: (eventId: string) => Promise<VerifyResult>;
   /** Manual "Sync now": syncs every assigned event with the platform. */
   syncNow: () => Promise<void>;
+  /** Deletes a completed event's local copy (operator console only). */
+  purge: (eventId: string) => Promise<void>;
 }): Server {
   const { hub, store, pairing, webDir } = opts;
   const limiter = new AttemptLimiter(5, 60_000);
@@ -99,7 +103,7 @@ export function createReceiverServer(opts: {
       }
       if (req.method === "GET" && p.startsWith("/assets/")) {
         const name = p.slice("/assets/".length);
-        const type = ASSETS[name] ?? (CHUNK.test(name) ? "text/javascript; charset=utf-8" : undefined);
+        const type = ASSETS[name] ?? (CHUNK.test(name) ? "text/javascript; charset=utf-8" : FONT.test(name) ? "font/woff2" : undefined);
         if (!type) return res.writeHead(404).end();
         return res.writeHead(200, { "content-type": type, "cache-control": "no-cache" }).end(await readFile(path.join(webDir, name)));
       }
@@ -127,6 +131,17 @@ export function createReceiverServer(opts: {
         if (req.method === "GET" && p === "/api/operator") {
           if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { error: "Operator console only" });
           return json(res, 200, { pin: pairing.pin, controlUrls: opts.controlUrls() });
+        }
+        // Deleting an event's files: from the desktop app on this computer only, never from a tablet.
+        const pm = /^\/api\/events\/([^/]+)\/purge$/.exec(p);
+        if (req.method === "POST" && pm && UUID.test(pm[1]!)) {
+          if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { error: "Files can only be removed from the desktop app on the presentation computer" });
+          try {
+            await opts.purge(pm[1]!);
+            return json(res, 200, { purged: true });
+          } catch (err) {
+            return json(res, (err as { status?: number }).status ?? 500, { error: (err as Error).message });
+          }
         }
         const vm = /^\/api\/events\/([^/]+)\/verify$/.exec(p);
         if (req.method === "POST" && vm && UUID.test(vm[1]!)) {

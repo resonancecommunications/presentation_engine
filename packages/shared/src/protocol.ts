@@ -116,6 +116,10 @@ export interface LocalEventSummary {
   syncedFiles: number;
   /** All files assigned to program items are present and verified. */
   ready: boolean;
+  /** Platform status of the event as of the last sync (draft, live, completed…). */
+  status: string;
+  /** Size of the event's files on this computer. */
+  sizeBytes: number;
 }
 
 export interface ReceiverState {

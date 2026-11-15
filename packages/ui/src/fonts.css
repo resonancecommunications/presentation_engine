@@ -1,0 +1,8 @@
+/*
+ * Resonance brand typefaces, bundled with the app (no font CDN: the receiver
+ * and tablet must work on a venue network without internet).
+ *   Bricolage Grotesque: headings, numbers, the stage timer
+ *   IBM Plex Sans:       interface text
+ */
+@import "@fontsource-variable/bricolage-grotesque/index.css";
+@import "@fontsource-variable/ibm-plex-sans/index.css";

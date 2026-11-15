@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { AlertCircle, CheckCircle2, KeyRound } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { useMe } from "@/components/AppShell";
+import { initials, PageHeader } from "@/components/ui";
 
 export default function AccountPage() {
   const me = useMe();
@@ -31,32 +33,53 @@ export default function AccountPage() {
   }
 
   return (
-    <div className="stack" style={{ maxWidth: 520 }}>
-      <h1>Account</h1>
-      <div className="card muted">
-        {me?.name} · {me?.email} · {me?.role === "admin" ? "Administrator" : "Event coordinator"}
-      </div>
-      <form className="card stack" onSubmit={submit}>
-        <h2>Change password</h2>
-        {msg && <div className={msg.ok ? "notice" : "error"}>{msg.text}</div>}
-        <fieldset disabled={busy} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
-          <label>
-            Current password
-            <input type="password" autoComplete="current-password" required value={currentPassword} onChange={(e) => setCurrent(e.target.value)} />
-          </label>
-          <label>
-            New password (min 10 characters)
-            <input type="password" autoComplete="new-password" minLength={10} required value={newPassword} onChange={(e) => setNew(e.target.value)} />
-          </label>
-          <label>
-            Confirm new password
-            <input type="password" autoComplete="new-password" minLength={10} required value={confirmPassword} onChange={(e) => setConfirm(e.target.value)} />
-          </label>
-          <div>
-            <button className="btn-primary">Change password</button>
+    <div style={{ maxWidth: 620 }}>
+      <PageHeader title="Account" />
+      <div className="stack-lg">
+        <div className="card row" style={{ gap: 14 }}>
+          <span className="avatar" style={{ width: 48, height: 48, fontSize: "var(--text-sm)" }}>
+            {initials(me?.name ?? "")}
+          </span>
+          <div className="grow">
+            <div className="strong">{me?.name}</div>
+            <div className="muted small">{me?.email}</div>
           </div>
-        </fieldset>
-      </form>
+          <span className="badge badge-accent no-dot">{me?.role === "admin" ? "Administrator" : "Event coordinator"}</span>
+        </div>
+        <form className="card stack-lg" onSubmit={submit}>
+          <div className="card-head">
+            <h3>
+              <KeyRound className="card-title-icon" /> Change password
+            </h3>
+          </div>
+          {msg && (
+            <div className={msg.ok ? "alert alert-ok" : "error"}>
+              {msg.ok ? <CheckCircle2 /> : <AlertCircle />}
+              <span>{msg.text}</span>
+            </div>
+          )}
+          <fieldset disabled={busy} className="stack">
+            <label>
+              Current password
+              <input type="password" autoComplete="current-password" required value={currentPassword} onChange={(e) => setCurrent(e.target.value)} />
+            </label>
+            <div className="grid-2">
+              <label>
+                New password
+                <input type="password" autoComplete="new-password" minLength={10} required value={newPassword} onChange={(e) => setNew(e.target.value)} />
+                <span className="hint">At least 10 characters.</span>
+              </label>
+              <label>
+                Confirm new password
+                <input type="password" autoComplete="new-password" minLength={10} required value={confirmPassword} onChange={(e) => setConfirm(e.target.value)} />
+              </label>
+            </div>
+            <div>
+              <button className="btn-primary">Change password</button>
+            </div>
+          </fieldset>
+        </form>
+      </div>
     </div>
   );
 }

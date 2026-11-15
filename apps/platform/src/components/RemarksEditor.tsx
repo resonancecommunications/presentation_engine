@@ -57,13 +57,13 @@ export function RemarksEditor({
   }
 
   return (
-    <div className="stack" style={{ gap: 6 }}>
+    <div className="stack-sm">
       <label>
         {label}
         <textarea value={text} maxLength={itemId ? 5000 : 10000} disabled={disabled} onChange={(e) => setText(e.target.value)} />
       </label>
       <div className="row">
-        <button className="btn-sm btn-primary" disabled={disabled || !dirty} onClick={() => void save()}>
+        <button className={`btn-sm ${dirty ? "btn-primary" : ""}`} disabled={disabled || !dirty} onClick={() => void save()}>
           Save remarks
         </button>
         {saved && <span className="small muted">Saved{syncEngine.state.online ? "" : " on this device — syncs when online"}</span>}

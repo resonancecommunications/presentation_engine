@@ -96,6 +96,51 @@ export class LocalStore {
     await rename(tmp, path.join(dir, "manifest.json"));
   }
 
+  // ---------------------------------------------------------------- purged events
+
+  private purgedFile(): string {
+    return path.join(this.dataDir, "purged.json");
+  }
+
+  /**
+   * Events whose local copy the operator deleted after the platform marked them
+   * completed. Sync skips them while they stay completed / archived; if an
+   * event is reopened on the platform it is downloaded again.
+   */
+  async readPurged(): Promise<Record<string, { purgedAt: string; title: string }>> {
+    try {
+      return JSON.parse(await readFile(this.purgedFile(), "utf8")) as Record<string, { purgedAt: string; title: string }>;
+    } catch {
+      return {};
+    }
+  }
+
+  async isPurged(eventId: string): Promise<boolean> {
+    return eventId in (await this.readPurged());
+  }
+
+  private async writePurged(data: Record<string, { purgedAt: string; title: string }>): Promise<void> {
+    await mkdir(this.dataDir, { recursive: true });
+    const tmp = `${this.purgedFile()}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify(data, null, 2) + "\n");
+    await rename(tmp, this.purgedFile());
+  }
+
+  async unmarkPurged(eventId: string): Promise<void> {
+    const data = await this.readPurged();
+    if (!(eventId in data)) return;
+    delete data[eventId];
+    await this.writePurged(data);
+  }
+
+  /** Deletes the event's folder (manifest, files, extracted packages) and remembers it as purged. */
+  async purgeEvent(eventId: string, title: string): Promise<void> {
+    const data = await this.readPurged();
+    data[eventId] = { purgedAt: new Date().toISOString(), title };
+    await this.writePurged(data); // first: an interrupted delete is not re-downloaded
+    await rm(this.eventDir(eventId), { recursive: true, force: true });
+  }
+
   async listEvents(): Promise<LocalManifest[]> {
     let entries: string[];
     try {
