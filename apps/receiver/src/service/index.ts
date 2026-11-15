@@ -13,7 +13,7 @@ import { Scheduler } from "./scheduler.ts";
 import { createReceiverServer } from "./server.ts";
 import { computerName, discoverJoinable } from "./discovery.ts";
 import { joinEvent } from "../platformClient.ts";
-import { readConfigFile, saveConfig, type ReceiverConfig } from "../config.ts";
+import { forgetPlatform, readConfigFile, saveConfig, type ReceiverConfig } from "../config.ts";
 import { DEFAULT_PLATFORM_URL } from "../defaults.ts";
 
 export interface ReceiverOptions {
@@ -78,6 +78,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
       platformConfigured: !!opts.platform,
       platformUrl: opts.platform?.url ?? null,
       joinedEvent: opts.platform?.joinedEvent ?? null,
+      removed: null,
       platformOnline: false,
       lastSyncAt: null,
       syncing: false,
@@ -121,26 +122,39 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
   if (typeof address === "object" && address) port = address.port;
 
   const client = opts.platform ? new PlatformClient(opts.platform.url, opts.platform.token) : null;
+  /** The platform connection in use (to reuse this computer's device when rejoining). */
+  let current: { url: string; token: string } | null = opts.platform ? { url: opts.platform.url, token: opts.platform.token } : null;
+  /** The client whose refusal means "revoked" (a replaced connection is ignored). */
+  let activeClient: PlatformClient | null = client;
+  let relay: RelayClient | null = null;
   scheduler = new Scheduler(state, store, client, () => hub.changed(), {
     syncIntervalMs: opts.syncIntervalMs ?? syncIntervalFromEnv(),
     heartbeatMs: opts.heartbeatMs ?? 30_000,
     controlUrls,
     paired: () => pairing.list(),
+    onRevoked: (c) => void handleRevoked(c),
   });
   await scheduler.start();
   hub.onStateChange = () => scheduler.nudgeHeartbeat();
   const makeRelay = (c: PlatformClient | null) =>
     c
-      ? new RelayClient(c, hub, scheduler, pairing, (online, recovered) => {
-          if (state.receiver.platformOnline !== online) {
-            state.receiver.platformOnline = online;
-            hub.changed();
-          }
-          // Back online after an outage: catch up now instead of at the next periodic sync.
-          if (recovered) void scheduler.syncAll();
-        })
+      ? new RelayClient(
+          c,
+          hub,
+          scheduler,
+          pairing,
+          (online, recovered) => {
+            if (state.receiver.platformOnline !== online) {
+              state.receiver.platformOnline = online;
+              hub.changed();
+            }
+            // Back online after an outage: catch up now instead of at the next periodic sync.
+            if (recovered) void scheduler.syncAll();
+          },
+          () => void handleRevoked(c),
+        )
       : null;
-  let relay = makeRelay(client);
+  relay = makeRelay(client);
   const relayEnabled = opts.relay ?? true;
   if (relayEnabled) relay?.start();
 
@@ -148,7 +162,8 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     await relay?.stop();
     const c = new PlatformClient(p.url, p.token);
     current = { url: p.url, token: p.token };
-    Object.assign(state.receiver, { platformConfigured: true, platformUrl: p.url, deviceName: p.deviceName, joinedEvent: p.joinedEvent, platformOnline: false, syncError: null });
+    activeClient = c;
+    Object.assign(state.receiver, { platformConfigured: true, platformUrl: p.url, deviceName: p.deviceName, joinedEvent: p.joinedEvent, removed: null, platformOnline: false, syncError: null });
     hub.changed();
     relay = makeRelay(c);
     if (relayEnabled) relay?.start();
@@ -171,8 +186,39 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     await connectPlatform({ url: req.platformUrl, token, deviceName: result.device.name, joinedEvent });
     return result;
   }
-  /** The platform connection in use (to reuse this computer's device when rejoining). */
-  let current: { url: string; token: string } | null = opts.platform ? { url: opts.platform.url, token: opts.platform.token } : null;
+
+  /**
+   * An administrator revoked this computer (the platform refused its token).
+   * It disconnects, closes what is on screen, deletes every event's files,
+   * unpairs its tablets and forgets the platform; the operator console goes
+   * back to "Join an event". Ignored for a connection already replaced.
+   */
+  async function handleRevoked(c: PlatformClient) {
+    if (c !== activeClient) return;
+    activeClient = null;
+    const platformUrl = current?.url ?? null;
+    current = null;
+    console.warn("[receiver] this computer was revoked by an administrator: removing its event files");
+    Object.assign(state.receiver, {
+      platformConfigured: false,
+      platformUrl: null,
+      deviceName: null,
+      joinedEvent: null,
+      platformOnline: false,
+      syncError: null,
+      removed: { at: new Date().toISOString(), platformUrl },
+    });
+    hub.changed();
+    const r = relay;
+    relay = null;
+    await r?.stop();
+    await scheduler.setClient(null);
+    await hub.clearScreens().catch(() => {});
+    for (const id of await pairing.revokeTablets()) hub.disconnectController(id);
+    if (opts.configFile) await forgetPlatform(opts.dataDir, opts.configFile).catch((err) => console.error("[receiver] could not clear the saved platform:", (err as Error).message));
+    await scheduler.removeAllEvents();
+    hub.changed();
+  }
 
   return {
     port,

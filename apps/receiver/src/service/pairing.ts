@@ -125,6 +125,18 @@ export class PairingStore {
     return this.data.pin;
   }
 
+  /**
+   * Unpairs every tablet (this computer was revoked) and makes a new PIN; the
+   * operator console on this computer stays. Returns the unpaired ids.
+   */
+  async revokeTablets(): Promise<string[]> {
+    const gone = this.data.controllers.filter((c) => c.operator !== true).map((c) => c.id);
+    this.data.controllers = this.data.controllers.filter((c) => c.operator === true);
+    this.data.pin = newPin();
+    await this.save();
+    return gone;
+  }
+
   async revokeAll(): Promise<void> {
     this.data.controllers = [];
     this.data.pin = newPin();

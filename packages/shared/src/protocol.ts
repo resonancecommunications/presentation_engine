@@ -160,6 +160,11 @@ export interface ReceiverState {
     platformUrl?: string | null;
     /** The event this computer joined from the desktop app (one at a time). */
     joinedEvent?: { id: string; title: string } | null;
+    /**
+     * An administrator revoked this computer: it disconnected, deleted its event
+     * files and unpaired its tablets. Cleared when it joins an event again.
+     */
+    removed?: { at: string; platformUrl: string | null } | null;
     /** Platform reachable at the last attempt. */
     platformOnline: boolean;
     lastSyncAt: string | null;

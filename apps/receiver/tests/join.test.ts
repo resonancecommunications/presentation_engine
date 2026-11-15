@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -19,6 +19,8 @@ class FakePlatform {
   heartbeatTokens: string[] = [];
   eventListTokens: string[] = [];
   devices = 0;
+  /** "revoked": the device API refuses the token like the platform does; "down": a server error. */
+  mode: "ok" | "revoked" | "down" = "ok";
 
   async start() {
     this.server = http.createServer((req, res) => void this.handle(req, res));
@@ -34,6 +36,9 @@ class FakePlatform {
     for await (const c of req) raw += c;
     const json = (status: number, d: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(d));
     const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+    const pathname = new URL(req.url!, this.url).pathname;
+    if (pathname.startsWith("/api/devices/") && this.mode === "revoked") return json(401, { error: { code: "invalid_device_token", message: "Unknown or revoked device token" } });
+    if (pathname.startsWith("/api/devices/") && this.mode === "down") return json(503, { error: { code: "unavailable", message: "Down for maintenance" } });
     switch (new URL(req.url!, this.url).pathname) {
       case "/api/join/events":
         return json(200, { name: "Office platform", events: [EVENT] });
@@ -74,6 +79,7 @@ async function until<T>(fn: () => T | undefined | false, timeoutMs = 8000): Prom
 let platform: FakePlatform;
 let r: ReceiverHandle;
 let configFile: string;
+let dataDir: string;
 let op: string;
 
 beforeEach(async () => {
@@ -81,8 +87,9 @@ beforeEach(async () => {
   await platform.start();
   const dir = mkdtempSync(path.join(tmpdir(), "resonance-join-"));
   configFile = path.join(dir, "receiver.json");
+  dataDir = path.join(dir, "data");
   r = await startReceiver({
-    dataDir: path.join(dir, "data"),
+    dataDir,
     host: "0.0.0.0",
     port: 0,
     buildWeb: false,
@@ -148,5 +155,60 @@ describe("joining an event from the desktop app", () => {
     });
     expect(platforms.find((p) => p.url === platform.url)).toMatchObject({ local: false, name: "Office platform", events: [EVENT] });
     expect(platforms.find((p) => p.url === "http://127.0.0.1:9")).toMatchObject({ events: [], error: expect.any(String) });
+  });
+});
+
+describe("a computer revoked by an administrator", () => {
+  const joinNow = () => local("/api/join", { method: "POST", body: JSON.stringify({ platformUrl: platform.url, eventId: EVENT.id, pin: PIN, computerName: "Stage MacBook" }) });
+  const eventDir = () => path.join(dataDir, "Events", EVENT.id);
+  function storeEventFiles() {
+    mkdirSync(eventDir(), { recursive: true });
+    writeFileSync(path.join(eventDir(), "keynote.pdf"), "slides");
+  }
+
+  it("deletes its event files, unpairs its tablets, forgets the platform and asks to join again", async () => {
+    expect((await joinNow()).status).toBe(200);
+    await until(() => platform.heartbeatTokens.includes("rdev_joined-token"));
+    storeEventFiles();
+    const tablet = (await r.pairing.pair(r.pairing.pin, "Stage tablet"))!;
+    expect(r.pairing.verify(tablet)).toBe(true);
+
+    platform.mode = "revoked";
+    await r.scheduler.syncAll();
+    await until(() => r.state.receiver.removed && !existsSync(eventDir()));
+
+    expect(r.state.receiver).toMatchObject({ platformConfigured: false, platformUrl: null, joinedEvent: null, removed: { platformUrl: platform.url } });
+    expect(r.pairing.verify(tablet)).toBe(false); // tablets pair again after it rejoins
+    expect(r.pairing.verify(op)).toBe(true); // the operator console stays
+    await until(() => !JSON.parse(readFileSync(configFile, "utf8")).deviceToken);
+    expect(JSON.parse(readFileSync(configFile, "utf8"))).toEqual({ dataDir });
+
+    // it stops calling the platform with the revoked token
+    const calls = platform.heartbeatTokens.length + platform.eventListTokens.length;
+    await new Promise((res) => setTimeout(res, 400));
+    expect(platform.heartbeatTokens.length + platform.eventListTokens.length).toBe(calls);
+
+    // rejoining registers it again, as a new computer, and clears the notice
+    platform.mode = "ok";
+    expect((await joinNow()).status).toBe(200);
+    expect(platform.joins.at(-1)).not.toHaveProperty("deviceToken");
+    expect(r.state.receiver).toMatchObject({ platformConfigured: true, removed: null });
+  });
+
+  it("learns it was revoked from the relay as well", async () => {
+    expect((await joinNow()).status).toBe(200);
+    storeEventFiles();
+    platform.mode = "revoked"; // the next relay poll is refused
+    await until(() => r.state.receiver.removed && !existsSync(eventDir()));
+  });
+
+  it("keeps its files when the platform is only unreachable", async () => {
+    expect((await joinNow()).status).toBe(200);
+    storeEventFiles();
+    platform.mode = "down";
+    await r.scheduler.syncAll();
+    await new Promise((res) => setTimeout(res, 400));
+    expect(r.state.receiver).toMatchObject({ platformConfigured: true, platformOnline: false, removed: null });
+    expect(existsSync(eventDir())).toBe(true);
   });
 });

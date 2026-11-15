@@ -6,6 +6,7 @@ import { deviceFileStatus, devices, eventDevices, eventFiles, events } from "@/d
 import { forbidden, invalidState, notFound } from "@/server/errors";
 import { logActivity } from "./activity";
 import { notifyReceivers } from "./notify";
+import { renewPinsAfterRevoke } from "./join";
 import type { SessionUser } from "@/server/auth/session";
 import { assertEditable, getEvent } from "./events";
 import { getRelay } from "@/server/relay";
@@ -52,7 +53,13 @@ export async function listDevices(db: Db) {
   return db.select(publicColumns).from(devices).orderBy(asc(devices.name));
 }
 
-export async function revokeDevice(db: Db, id: string) {
+/**
+ * Revokes a presentation computer. Its token stops working at once; the
+ * computer notices at its next platform request (its relay poll is released so
+ * that happens within seconds when it is online), deletes its event files and
+ * goes back to "Join an event". Events it was in get a new join PIN.
+ */
+export async function revokeDevice(db: Db, id: string, userId: string | null = null) {
   const [device] = await db
     .update(devices)
     .set({ revokedAt: new Date() })
@@ -63,6 +70,8 @@ export async function revokeDevice(db: Db, id: string) {
     if (!exists) throw notFound("Device");
     throw invalidState("Device is already revoked");
   }
+  await renewPinsAfterRevoke(db, device.id, device.name, userId);
+  getRelay().release(device.id);
   return device;
 }
 

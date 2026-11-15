@@ -496,3 +496,25 @@ Presentation computers no longer need a token typed in a terminal.
   completed.
 - **Exposure:** the public list shows titles only while joining is open.
 - **Kept:** manual registration plus `configure` stays for headless setups.
+
+### ADR-31 Revoking a presentation computer removes its files
+
+Revoking used to block only platform requests. The receiver read the refusal as
+"offline" and kept presenting its local copy. Now:
+
+- **Detection:** a 401 with code `invalid_device_token` on any device request
+  (sync, heartbeat, relay poll) means revoked. Nothing else does: being offline,
+  timeouts and 5xx keep the offline-first behaviour and the local files.
+- **On the receiver:** it stops the relay and the scheduler, closes what is on
+  every screen, deletes `Events/` and `purged.json`, unpairs every tablet (new
+  pairing PIN; the operator console stays), and rewrites the config file with
+  only `dataDir`. `receiver.removed` is set, so the operator console shows
+  "Join an event" with a notice. A refusal from a connection already replaced
+  by a newer join is ignored.
+- **On the platform:** the device's waiting relay poll is released, so an
+  online computer learns within seconds. Every event it was in that has joining
+  open gets a new PIN (logged), so the old PIN cannot bring it back. To rejoin,
+  it finds the event on the network and is given the new PIN. It registers as a
+  new device.
+- **Limit:** a computer revoked while offline keeps its files until it next
+  reaches the platform.

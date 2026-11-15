@@ -33,13 +33,15 @@ export class PlatformClient {
 
   private async fail(res: Response, what: string): Promise<never> {
     let message = `${res.status} ${res.statusText}`;
+    let code: string | null = null;
     try {
-      const data = (await res.json()) as { error?: { message?: string } };
+      const data = (await res.json()) as { error?: { message?: string; code?: string } };
       if (data.error?.message) message = data.error.message;
+      code = data.error?.code ?? null;
     } catch {
       /* not json */
     }
-    throw new PlatformError(res.status, `${what}: ${message}`);
+    throw new PlatformError(res.status, `${what}: ${message}`, code);
   }
 
   async whoAmI(): Promise<{ device: { id: string; name: string }; serverTime: string }> {
@@ -149,10 +151,17 @@ export class PlatformError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code: string | null = null,
   ) {
     super(message);
   }
 }
+
+/**
+ * The platform refused this computer's token: an administrator revoked it.
+ * Only this exact answer counts — being offline or a server error never does.
+ */
+export const isRevoked = (err: unknown): boolean => err instanceof PlatformError && err.status === 401 && err.code === "invalid_device_token";
 
 
 class TransformCounter extends Transform {

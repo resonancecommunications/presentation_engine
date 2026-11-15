@@ -173,6 +173,17 @@ export class Hub {
     });
   }
 
+  /** This computer was revoked: close every file and holding screen on every screen. */
+  async clearScreens(): Promise<void> {
+    const stamp = Date.now();
+    await Promise.all(
+      this.state.screens.flatMap((s) => [
+        ...(s.current ? [this.executeRemote(`revoked-close-${s.id}-${stamp}`, { type: "CLOSE_FILE", screen: s.id })] : []),
+        ...(s.holding.active ? [this.executeRemote(`revoked-holding-${s.id}-${stamp}`, { type: "RETURN_TO_EVENT", screen: s.id })] : []),
+      ]),
+    );
+  }
+
   /** Administrator unpaired a controller: close its live connections. */
   disconnectController(controllerId: string): void {
     for (const [ws, id] of this.controllers) if (id === controllerId) ws.close(4003, "unpaired by an administrator");

@@ -600,6 +600,7 @@ function describe(a: ActivityRow): string {
   const change = d.from && d.to ? `: ${String(d.from)} → ${String(d.to)}` : "";
   const auto = d.automatic ? " (automatic)" : "";
   if (a.action === "file.version_uploaded") return `${label}${title}: v${String(d.version)}`;
+  if (a.action === "event.join_pin_changed" && d.revokedDevice) return `${label}: “${String(d.revokedDevice)}” was revoked`;
   if (a.action === "device.joined") return `${label}: ${String(d.device)}`;
   if (a.action === "device.left") return `${label}: ${String(d.device)} (joined “${String(d.joined)}”)`;
   if (a.action === "presentation.command") return `${label}: ${String(d.command).replace(/_/g, " ").toLowerCase()} on ${String(d.device)}${d.ok ? "" : " (failed)"}`;

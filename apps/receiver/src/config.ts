@@ -54,6 +54,15 @@ export async function loadConfig(file = defaultConfigPath()): Promise<ReceiverCo
   return parsed.data;
 }
 
+/**
+ * This computer was revoked: forget the platform and its token (keep where
+ * local files live). The next launch shows "Join an event".
+ */
+export async function forgetPlatform(dataDir: string, file = defaultConfigPath()): Promise<void> {
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  await writeFile(file, JSON.stringify({ dataDir }, null, 2) + "\n", { mode: 0o600 });
+}
+
 export async function saveConfig(config: ReceiverConfig, file = defaultConfigPath()): Promise<void> {
   const valid = configSchema.parse(config);
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });

@@ -468,6 +468,14 @@ function joinView() {
     wordmark("Presentation computer"),
     h("h1", {}, "Join an event"),
     h("p", { class: "muted" }, "Choose the event this computer presents, then enter the event PIN from the administrator."),
+    state?.receiver.removed && !already
+      ? h(
+          "div",
+          { class: "alert alert-warn", role: "status", "data-testid": "removed-notice" },
+          ic(AlertCircle),
+          h("span", {}, "An administrator removed this computer from the platform. Its event files were deleted and its tablets unpaired. To use it again, join an event with the new PIN from the administrator."),
+        )
+      : null,
   );
 
   if (join.chosen) {

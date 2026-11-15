@@ -38,6 +38,8 @@ _Last updated: 2026-11-14 (session 6)_
 - [x] Downloads with Range/ETag, sandboxed attachment headers
 - [x] Event manifest with content revision
 - [x] Device registration (admin), device tokens, revoke; device-only endpoints
+- [x] Revoked computer deletes its event files, unpairs its tablets and returns to
+      "Join an event"; its events get a new join PIN
 - [x] Receiver sync CLI: event-specific folder layout, resumable downloads, checksum
       verification, outdated-version cleanup, atomic `manifest.json`, offline `verify`
       (READY / NOT READY), per-file sync status reported to the platform

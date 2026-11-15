@@ -73,6 +73,18 @@ export class RelayHub {
     });
   }
 
+  /**
+   * Ends a device's waiting poll and drops its queue (the device was revoked):
+   * its next poll is refused, so it learns right away.
+   */
+  release(deviceId: string): void {
+    const ch = this.channels.get(deviceId);
+    if (!ch) return;
+    ch.queue = [];
+    ch.waiter?.([]);
+    this.channels.delete(deviceId);
+  }
+
   isConnected(deviceId: string): boolean {
     const ch = this.channels.get(deviceId);
     return !!ch && (ch.waiter !== null || Date.now() - ch.lastPollAt < CONNECTED_GRACE_MS);

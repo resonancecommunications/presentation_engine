@@ -1,5 +1,5 @@
 import type { RelayMessage } from "@resonance/shared";
-import type { PlatformClient } from "../platformClient.ts";
+import { isRevoked, type PlatformClient } from "../platformClient.ts";
 import type { Hub } from "./hub.ts";
 import type { PairingStore } from "./pairing.ts";
 import type { Scheduler } from "./scheduler.ts";
@@ -23,6 +23,8 @@ export class RelayClient {
     private readonly pairing: PairingStore,
     /** `recovered` = the relay was offline and has just reconnected. */
     private readonly onConnectivity: (online: boolean, recovered: boolean) => void = () => {},
+    /** The platform refused this computer's token (revoked by an administrator). */
+    private readonly onRevoked: () => void = () => {},
   ) {}
 
   /** The relay's own view of connectivity (independent of heartbeats), reported on change only. */
@@ -55,8 +57,13 @@ export class RelayClient {
         backoff = 1000;
         this.report(true);
         for (const m of messages) await this.handle(m);
-      } catch {
+      } catch (err) {
         if (!this.running) break;
+        if (isRevoked(err)) {
+          this.running = false;
+          this.onRevoked();
+          break;
+        }
         this.report(false);
         await new Promise((r) => setTimeout(r, backoff));
         backoff = Math.min(backoff * 2, 30_000);

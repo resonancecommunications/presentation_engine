@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { access, mkdir, statfs } from "node:fs/promises";
 import { PURGEABLE_EVENT_STATUSES, type LocalEventSummary, type ReceiverState, type ReceiverStorage } from "@resonance/shared";
 import { LocalStore, statOrNull } from "../localStore.ts";
-import type { PlatformClient } from "../platformClient.ts";
+import { isRevoked, type PlatformClient } from "../platformClient.ts";
 import { reportVerification, syncEvent, verifyEvent, type VerifyResult } from "../sync.ts";
 import { RECEIVER_VERSION } from "../version.ts";
 
@@ -55,7 +55,7 @@ export class Scheduler {
     private readonly store: LocalStore,
     private client: PlatformClient | null,
     private readonly changed: () => void,
-    private readonly opts: { syncIntervalMs: number; heartbeatMs: number; controlUrls: () => string[]; paired?: () => ControllerInfo[] },
+    private readonly opts: { syncIntervalMs: number; heartbeatMs: number; controlUrls: () => string[]; paired?: () => ControllerInfo[]; onRevoked?: (client: PlatformClient) => void },
   ) {}
 
   async start(): Promise<void> {
@@ -143,6 +143,22 @@ export class Scheduler {
     });
   }
 
+  /** This computer was revoked: deletes every event stored on it (after any running sync). */
+  removeAllEvents(): Promise<void> {
+    return this.exclusive(async () => {
+      await this.store.removeAllEvents();
+      await this.refreshSummaries();
+      this.changed();
+    });
+  }
+
+  /** A platform answer that means this computer was revoked (never "offline"). */
+  private checkRevoked(client: PlatformClient, err: unknown): boolean {
+    if (!isRevoked(err)) return false;
+    this.opts.onRevoked?.(client);
+    return true;
+  }
+
   /** Heartbeat soon after a state change (throttled), so the workspace shows what is on screen. */
   nudgeHeartbeat(): void {
     if (!this.client || this.nudgeTimer) return;
@@ -161,6 +177,7 @@ export class Scheduler {
 
   private async runSync() {
     if (!this.client) return;
+    const client = this.client;
     this.state.receiver.syncing = true;
     this.changed();
     try {
@@ -180,20 +197,25 @@ export class Scheduler {
     } catch (err) {
       this.state.receiver.platformOnline = false;
       this.state.receiver.syncError = (err as Error).message;
+      if (this.checkRevoked(client, err)) {
+        this.state.receiver.syncing = false;
+        return;
+      }
     } finally {
       this.state.receiver.syncing = false;
-      await this.refreshSummaries();
-      this.changed();
-      void this.heartbeat(); // let the platform see fresh readiness right away
     }
+    await this.refreshSummaries();
+    this.changed();
+    void this.heartbeat(); // let the platform see fresh readiness right away
   }
 
   async heartbeat(): Promise<void> {
     if (!this.client) return;
+    const client = this.client;
     this.lastBeat = Date.now();
     const s = this.state;
     try {
-      await this.client.heartbeat({
+      await client.heartbeat({
         appVersion: RECEIVER_VERSION,
         controlUrls: this.opts.controlUrls(),
         status: {
@@ -229,7 +251,8 @@ export class Scheduler {
         s.receiver.platformOnline = true;
         this.changed();
       }
-    } catch {
+    } catch (err) {
+      if (this.checkRevoked(client, err)) return;
       if (s.receiver.platformOnline) {
         s.receiver.platformOnline = false;
         this.changed();

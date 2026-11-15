@@ -275,6 +275,22 @@ desktop app's own control window) and use **Stored on this computer**:
 Tablets cannot remove files; only the desktop app on the presentation
 computer can.
 
+### When an administrator revokes the computer
+
+Revoking it under **Admin → Presentation computers** removes it from the
+platform. As soon as the app next reaches the platform (within seconds when
+online), it:
+
+- closes whatever is on screen;
+- deletes every event's files from the computer;
+- unpairs its tablets (the pairing PIN changes);
+- forgets the platform, and shows **Join an event** with a notice.
+
+Events it was in get a new join PIN. To use the computer again, pick the event
+from the list and enter the new PIN from the administrator, then pair the
+tablets again. A computer that is offline when it is revoked keeps working from
+its files until it next connects.
+
 ## Where things are stored
 
 ```

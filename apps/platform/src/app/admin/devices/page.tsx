@@ -42,7 +42,8 @@ export default function DevicesPage() {
     if (
       !(await confirmDialog({
         title: `Revoke “${d.name}”?`,
-        message: "It will no longer be able to download event files. This cannot be undone.",
+        message:
+          "It is disconnected from the platform, deletes the event files stored on it and unpairs its tablets. Events it was in get a new join PIN: to use it again, join an event from the desktop app with the new PIN. This cannot be undone.",
         confirmLabel: "Revoke",
         danger: true,
       }))

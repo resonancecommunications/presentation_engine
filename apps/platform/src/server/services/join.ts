@@ -96,6 +96,26 @@ export async function listJoinableEvents(db: Db): Promise<JoinableEvent[]> {
   return rows.filter((e) => isOpen(e)).map((e) => ({ id: e.id, title: e.title, startsAt: e.startsAt.toISOString(), venue: e.venue }));
 }
 
+/**
+ * A computer was revoked: every event it was in that has joining open gets a
+ * new PIN, so the PIN it used cannot bring it straight back. To rejoin, it
+ * finds the event on the network again and is given the new PIN.
+ */
+export async function renewPinsAfterRevoke(db: Db, deviceId: string, deviceName: string, userId: string | null): Promise<string[]> {
+  const rows = await db
+    .select({ id: events.id, joinPin: events.joinPin, joinOpenedAt: events.joinOpenedAt, joinFailures: events.joinFailures, status: events.status, endsAt: events.endsAt })
+    .from(eventDevices)
+    .innerJoin(events, eq(events.id, eventDevices.eventId))
+    .where(eq(eventDevices.deviceId, deviceId));
+  const renewed: string[] = [];
+  for (const e of rows.filter((r) => isOpen(r))) {
+    await db.update(events).set({ joinPin: newPin(), joinOpenedAt: new Date(), joinFailures: 0 }).where(eq(events.id, e.id));
+    await logActivity(db, e.id, userId, "event.join_pin_changed", { revokedDevice: deviceName });
+    renewed.push(e.id);
+  }
+  return renewed;
+}
+
 const samePin = (a: string, b: string) => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);

@@ -112,6 +112,27 @@ describe("joining from the desktop app", () => {
     expect(third.token).toMatch(/^rdev_/);
   });
 
+  it("revoking a computer gives its events a new PIN, so it rejoins only with the new one", async () => {
+    const a = await event("Gala", 1);
+    const b = await event("Other", 2);
+    const { pin } = await open(a);
+    const otherPin = (await open(b)).pin;
+    const first = (await joinWith({ eventId: a, pin, computerName: "Stage MacBook" })).data;
+
+    expect((await call(patchDevice, { method: "PATCH", body: { revoked: true }, params: { id: first.device.id }, cookie: admin })).status).toBe(200);
+    expect((await call(myEvents, { headers: bearer(first.token) })).status).toBe(401);
+
+    const now = (await call(joinStatus, { params: { id: a }, cookie: admin })).data.join;
+    expect(now.open).toBe(true); // still listed on the network
+    expect(now.pin).not.toBe(pin);
+    expect((await call(joinStatus, { params: { id: b }, cookie: admin })).data.join.pin).toBe(otherPin); // events it was not in keep theirs
+
+    expect((await joinWith({ eventId: a, pin, computerName: "Stage MacBook", deviceToken: first.token })).status).toBe(401);
+    const again = await joinWith({ eventId: a, pin: now.pin, computerName: "Stage MacBook", deviceToken: first.token });
+    expect(again.status).toBe(200);
+    expect(again.data.device.id).not.toBe(first.device.id);
+  });
+
   it("limits tries per address and closes joining after too many wrong PINs", async () => {
     const id = await event("Gala");
     const { pin } = await open(id);
