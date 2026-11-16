@@ -88,7 +88,7 @@ export function LivePanel({
   offline: boolean;
   onChanged: () => Promise<void>;
   onError: (m: string) => void;
-  onNavigate: (tab: "presentation" | "checklist" | "status") => void;
+  onNavigate: (tab: "devices" | "checklist" | "status") => void;
   /** The run of show (program list), shown under the running item in the left column. */
   program: React.ReactNode;
 }) {
@@ -339,8 +339,8 @@ export function LivePanel({
               <div className="empty" style={{ padding: "20px 10px" }}>
                 <Monitor />
                 <span>No presentation computer is assigned.</span>
-                <button className="btn-sm" onClick={() => onNavigate("presentation")}>
-                  Assign one
+                <button className="btn-sm" onClick={() => onNavigate("devices")}>
+                  Open Devices
                 </button>
               </div>
             ) : (
@@ -415,7 +415,7 @@ export function LivePanel({
             <StageTimer timer={timer} screen={scr ? { id: scr.id, label: scr.label } : null} screens={screens} disabled={busy !== null} send={(key, command) => send(key, command)} />
           )}
 
-          {!offline && <ReadinessPanel eventId={event.id} compact onError={onError} />}
+          {!offline && <ReadinessPanel eventId={event.id} onError={onError} />}
 
           <div className="card stack">
             <div className="card-head">

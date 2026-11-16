@@ -48,7 +48,6 @@ import { ProgramList } from "@/components/workspace/ProgramList";
 import { FilesPanel } from "@/components/workspace/FilesPanel";
 import { LivePanel } from "@/components/workspace/LivePanel";
 import { ChecklistPanel } from "@/components/workspace/ChecklistPanel";
-import { ReadinessPanel } from "@/components/workspace/ReadinessPanel";
 import { ReportPanel } from "@/components/workspace/ReportPanel";
 import { buildReport } from "@/lib/report";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
@@ -71,32 +70,32 @@ const TICK_MS = 15_000;
  * activity). Presentation, Devices, People and Updates are opened from the
  * sidebar (EventNav in AppShell). The view lives in the URL (?tab=…).
  */
-type Tab = "live" | "files" | "presentation" | "devices" | "people" | "updates" | "status" | "checklist" | "report" | "details" | "activity";
-const TABS: Tab[] = ["live", "files", "presentation", "devices", "people", "updates", "status", "checklist", "report", "details", "activity"];
+type Tab = "live" | "files" | "devices" | "people" | "updates" | "status" | "checklist" | "report" | "details" | "activity";
+const TABS: Tab[] = ["live", "files", "devices", "people", "updates", "status", "checklist", "report", "details", "activity"];
 const PRE_TABS: Tab[] = ["checklist", "files", "details"];
 const POST_TABS: Tab[] = ["report", "activity"];
 type Phase = "pre" | "live" | "post" | "side";
-const LIVE_TABS: Tab[] = ["live", "presentation"];
+const LIVE_TABS: Tab[] = ["live"];
 const phaseOf = (t: Tab): Phase => (LIVE_TABS.includes(t) ? "live" : PRE_TABS.includes(t) ? "pre" : POST_TABS.includes(t) ? "post" : "side");
 /** Default view: Live when the event is about to run or running, Post-event once it is over, Pre-event before. */
 const defaultTabFor = (status: EventStatus): Tab =>
   status === "ready" || status === "live" ? "live" : status === "completed" || status === "archived" ? "report" : "checklist";
 const PHASE_LABELS: Record<Phase, string> = { pre: "Pre-event", live: "Live", post: "Post-event", side: "Event" };
 const TAB_LABELS: Record<Tab, string> = {
-  live: "Live",
+  live: "Event",
   checklist: "Checklist",
   files: "Files",
   details: "Details",
   report: "Report",
   activity: "Activity",
-  presentation: "Event",
   devices: "Devices",
   people: "People",
   updates: "Updates",
   status: "Status",
 };
-/** Older links (?tab=program) open the Live view, which now holds the program. */
-const normalizeTab = (t: string | null): Tab | null => (t === "program" ? "live" : t && (TABS as string[]).includes(t) ? (t as Tab) : null);
+/** Older links (?tab=program, ?tab=presentation) open the Live page (Event), which now holds both. */
+const normalizeTab = (t: string | null): Tab | null =>
+  t === "program" || t === "presentation" ? "live" : t && (TABS as string[]).includes(t) ? (t as Tab) : null;
 
 /** ?tab=updates (links from notifications). */
 function tabFromUrl<T extends string>(allowed: readonly T[]): T | null {
@@ -372,15 +371,6 @@ function StaffWorkspace({ id }: { id: string }) {
           onError={setError}
         />
       )}
-      {activeTab === "presentation" &&
-        (offline ? (
-          <div className="card empty">
-            <WifiOff />
-            <span>The readiness check needs a connection.</span>
-          </div>
-        ) : (
-          <ReadinessPanel eventId={event.id} onError={setError} />
-        ))}
       {activeTab === "devices" && (
         <DevicesPanel eventId={event.id} assigned={ws.devices} allDevices={devices} files={ws.files} admin={admin} readOnly={structureLocked} onChanged={load} onError={setError} />
       )}
@@ -814,7 +804,7 @@ function EventSideNav({
         </div>
         <div className="nav-group">
           {phaseLink("live", "live", <Radio />, online ? <span className="tab-live" title="A presentation computer is online" /> : null)}
-          <div className="phase-items">{item("presentation", <MonitorPlay />)}</div>
+          <div className="phase-items">{item("live", <MonitorPlay />)}</div>
         </div>
         <div className="nav-group">
           {phaseLink("post", "report", <NotebookPen />)}
