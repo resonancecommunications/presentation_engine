@@ -282,40 +282,49 @@ export function TransitionCard({ eventId, readOnly, onError }: { eventId: string
   ];
   return (
     <section className="card stack" data-testid="transition-card">
-      <div className="card-head">
+      <div className="transition-head">
         <h3>
           <Clapperboard className="card-title-icon" /> Transition between items
         </h3>
+        <div className="seg-chips" role="radiogroup" aria-label="Transition video">
+          {options.map((o) => (
+            <button
+              key={o.mode}
+              type="button"
+              role="radio"
+              aria-checked={t.mode === o.mode}
+              disabled={readOnly || busy || o.disabled}
+              title={o.hint}
+              onClick={() => t.mode !== o.mode && void setMode(o.mode)}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
       </div>
-      <p className="muted small">Plays full screen on the presentation computer when the program moves to another item, while the next file opens underneath.</p>
-      <div className="stack-sm" role="radiogroup" aria-label="Transition video">
-        {options.map((o) => (
-          <label key={o.mode} className="check-label panel">
-            <input type="radio" name={`transition-${eventId}`} checked={t.mode === o.mode} disabled={readOnly || busy || o.disabled} onChange={() => void setMode(o.mode)} />
-            <span className="stack-sm" style={{ gap: 0 }}>
-              <strong>{o.label}</strong>
-              <span className="muted small">{o.hint}</span>
-            </span>
-          </label>
+      <p className="muted small" style={{ margin: 0 }}>
+        Plays full screen on the presentation computer when the program moves to another item, while the next file opens underneath.
+      </p>
+      {t.mode === "default" &&
+        (t.default ? (
+          <TransitionVideo video={t.default} previewUrl={`/api/transitions/${t.default.id}/content`} uploadUrl="" canEdit={false} onUploaded={load} onRemove={async () => {}} onError={onError} variant="row" badge="Default" />
+        ) : (
+          <span className="muted small">No default video yet: an administrator uploads one under Branding.</span>
         ))}
-      </div>
-      {admin && !readOnly && (
-        <details open={t.mode === "custom"}>
-          <summary className="small">This event's own video</summary>
-          <div style={{ marginTop: 10 }}>
-            <TransitionVideo
-              video={t.own}
-              previewUrl={t.own ? `/api/transitions/${t.own.id}/content` : null}
-              uploadUrl={`/api/events/${eventId}/transition`}
-              canEdit
-              onUploaded={load}
-              onRemove={async () => {
-                setT((await api<{ transition: EventTransition }>(`/api/events/${eventId}/transition`, { method: "DELETE" })).transition);
-              }}
-              onError={onError}
-            />
-          </div>
-        </details>
+      {(t.mode === "custom" || (admin && !readOnly && !t.own)) && (
+        <TransitionVideo
+          video={t.own}
+          previewUrl={t.own ? `/api/transitions/${t.own.id}/content` : null}
+          uploadUrl={`/api/events/${eventId}/transition`}
+          canEdit={admin && !readOnly}
+          onUploaded={load}
+          onRemove={async () => {
+            setT((await api<{ transition: EventTransition }>(`/api/events/${eventId}/transition`, { method: "DELETE" })).transition);
+          }}
+          onError={onError}
+          variant="row"
+          badge="This event's own"
+        />
       )}
     </section>
   );

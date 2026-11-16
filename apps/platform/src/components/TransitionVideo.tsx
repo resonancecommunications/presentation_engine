@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Clapperboard, Trash2, Upload } from "lucide-react";
-import { confirmDialog } from "@/components/ui";
+import { Clapperboard, Download, RefreshCw, Trash2, Upload } from "lucide-react";
+import { confirmDialog, Menu } from "@/components/ui";
+import { FileIcon } from "@/components/fileIcons";
 import { errorMessage } from "@/lib/api";
-import { fmtBytes, fmtDate } from "@/lib/format";
+import { fmtBytes, fmtDate, fmtDateTime } from "@/lib/format";
 import type { TransitionVideoInfo } from "@/lib/types";
 import { uploadFile } from "@/lib/upload";
 
@@ -20,6 +21,8 @@ export function TransitionVideo({
   onRemove,
   canEdit,
   onError,
+  variant = "preview",
+  badge,
 }: {
   video: TransitionVideoInfo | null;
   previewUrl: string | null;
@@ -28,6 +31,10 @@ export function TransitionVideo({
   onRemove: () => Promise<void>;
   canEdit: boolean;
   onError: (m: string) => void;
+  /** "row": like an uploaded file in the Files list (no preview). "preview": with a player (Branding). */
+  variant?: "preview" | "row";
+  /** Row variant: what this video is (e.g. "Default", "This event's own"). */
+  badge?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -63,6 +70,67 @@ export function TransitionVideo({
     } catch (err) {
       onError(errorMessage(err));
     }
+  }
+
+  const fileInput = (
+    <input ref={input} type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm" hidden onChange={(e) => void pick(e.target.files?.[0])} />
+  );
+
+  if (variant === "row") {
+    return (
+      <div className="stack-sm" data-testid="transition-video">
+        {video ? (
+          <div className="file-list">
+            <div className="file-row">
+              <div className="file-main">
+                <span className="ftile c-video">
+                  <FileIcon category="video" />
+                </span>
+                <div className="stack-sm" style={{ minWidth: 0, gap: 3 }}>
+                  <div className="row">
+                    <span className="item-title">{video.originalName}</span>
+                    <span className="badge no-dot">Transition video</span>
+                    {badge && <span className="badge badge-accent no-dot">{badge}</span>}
+                  </div>
+                  <div className="muted small">
+                    {fmtBytes(video.sizeBytes)} · uploaded {fmtDateTime(video.createdAt)}
+                    {progress !== null ? ` · uploading a replacement… ${Math.round(progress * 100)}%` : ""}
+                  </div>
+                </div>
+                <div className="file-actions">
+                  {previewUrl && (
+                    <a className="btn btn-sm btn-ghost btn-icon" href={previewUrl} aria-label={`Download ${video.originalName}`} title="Download">
+                      <Download />
+                    </a>
+                  )}
+                  {canEdit && (
+                    <Menu
+                      label={`More actions for ${video.originalName}`}
+                      items={[
+                        { label: "Replace video", icon: <RefreshCw />, onSelect: () => input.current?.click() },
+                        { label: "Remove", icon: <Trash2 />, danger: true, separated: true, onSelect: () => void remove() },
+                      ]}
+                    />
+                  )}
+                  {canEdit && fileInput}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          canEdit && (
+            <div className="row">
+              {fileInput}
+              <button className="btn-sm" disabled={progress !== null} onClick={() => input.current?.click()}>
+                <Upload />
+                {progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : "Upload this event's own video"}
+              </button>
+            </div>
+          )
+        )}
+        {longWarning && <div className="notice small">{longWarning}</div>}
+      </div>
+    );
   }
 
   return (
