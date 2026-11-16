@@ -1,8 +1,8 @@
 "use client";
 
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   AlertCircle,
@@ -24,6 +24,7 @@ import {
   UserRound,
   WifiOff,
   Archive,
+  ClipboardList,
   MonitorSmartphone,
   X,
   Megaphone,
@@ -53,7 +54,7 @@ import { buildReport } from "@/lib/report";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 import { RemarksEditor } from "@/components/RemarksEditor";
 import { confirmDialog } from "@/components/ui";
-import { useMe } from "@/components/AppShell";
+import { useMe, useSetSubnav } from "@/components/AppShell";
 import { PeoplePanel } from "@/components/workspace/PeoplePanel";
 import { DevicesPanel } from "@/components/workspace/DevicesPanel";
 import { ImportantBanner, UpdatesPanel, useEventUpdates } from "@/components/workspace/Updates";
@@ -64,8 +65,20 @@ const POLL_MS = 10_000;
 /** Local clock tick for delay calculations. */
 const TICK_MS = 15_000;
 
-type Tab = "live" | "program" | "files" | "presentation" | "devices" | "people" | "updates" | "checklist" | "report" | "details" | "activity";
-const TABS: Tab[] = ["live", "program", "files", "presentation", "devices", "people", "updates", "checklist", "report", "details", "activity"];
+/**
+ * The workspace is organised by phase: Pre-event (checklist, files, details),
+ * Live (the run of show beside the screen controls) and Post-event (report,
+ * activity). Presentation, Devices, People and Updates are opened from the
+ * sidebar (EventNav in AppShell). The view lives in the URL (?tab=…).
+ */
+type Tab = "live" | "files" | "presentation" | "devices" | "people" | "updates" | "checklist" | "report" | "details" | "activity";
+const TABS: Tab[] = ["live", "files", "presentation", "devices", "people", "updates", "checklist", "report", "details", "activity"];
+const PRE_TABS: Tab[] = ["checklist", "files", "details"];
+const POST_TABS: Tab[] = ["report", "activity"];
+type Phase = "pre" | "live" | "post" | "side";
+const phaseOf = (t: Tab): Phase => (t === "live" ? "live" : PRE_TABS.includes(t) ? "pre" : POST_TABS.includes(t) ? "post" : "side");
+/** Older links (?tab=program) open the Live view, which now holds the program. */
+const normalizeTab = (t: string | null): Tab | null => (t === "program" ? "live" : t && (TABS as string[]).includes(t) ? (t as Tab) : null);
 
 /** ?tab=updates (links from notifications). */
 function tabFromUrl<T extends string>(allowed: readonly T[]): T | null {
@@ -92,7 +105,13 @@ const TRANSITION_LABELS: Partial<Record<`${EventStatus}>${EventStatus}`, string>
 export default function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const me = useMe();
-  return me?.role === "viewer" ? <ViewerEvent id={id} /> : <StaffWorkspace id={id} />;
+  return me?.role === "viewer" ? (
+    <ViewerEvent id={id} />
+  ) : (
+    <Suspense>
+      <StaffWorkspace id={id} />
+    </Suspense>
+  );
 }
 
 function StaffWorkspace({ id }: { id: string }) {
@@ -102,7 +121,12 @@ function StaffWorkspace({ id }: { id: string }) {
   const [error, setError] = useState<string | null>(null);
   const sync = useSyncState();
   const pendingOps = usePendingOps(id);
-  const [tab, setTab] = useState<Tab | null>(() => tabFromUrl(TABS));
+  const router = useRouter();
+  const search = useSearchParams();
+  const tab = normalizeTab(search.get("tab"));
+  const setTab = useCallback((t: Tab) => router.replace(`/events/${id}?tab=${t}`, { scroll: false }), [id, router]);
+  // The sub-view last opened in each phase, so the phase tabs return to it.
+  const lastSub = useRef<{ pre: Tab; post: Tab }>({ pre: "checklist", post: "report" });
   const [now, setNow] = useState(() => Date.now());
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const clockOffset = useRef(0);
@@ -161,7 +185,19 @@ function StaffWorkspace({ id }: { id: string }) {
   }, [sync.revision, load]);
 
   const ws = useMemo(() => (base ? projectOps(base, pendingOps).workspace : null), [base, pendingOps]);
-  const feed = useEventUpdates(id, tab === "updates");
+  const feed = useEventUpdates(id, normalizeTab(search.get("tab")) === "updates");
+
+  // The event's own side nav, next to the main one: Presentation, Devices, People, Updates.
+  const setSubnav = useSetSubnav();
+  const navTitle = ws?.event.title ?? null;
+  const navContacts = ws?.contacts?.length ?? 0;
+  const navDevices = ws?.devices.length ?? 0;
+  const navOnline = ws?.devices.some((d) => d.online) ?? false;
+  useEffect(() => {
+    if (!navTitle) return;
+    setSubnav(<EventSideNav id={id} title={navTitle} active={tab} admin={admin} unread={feed.unread} contacts={navContacts} devices={navDevices} online={navOnline} />);
+  }, [setSubnav, id, navTitle, tab, admin, feed.unread, navContacts, navDevices, navOnline]);
+  useEffect(() => () => setSubnav(null), [setSubnav]);
   const offline = snapshotAt !== null || !sync.online;
   const notices = sync.notices.filter((n) => n.eventId === id);
 
@@ -202,27 +238,35 @@ function StaffWorkspace({ id }: { id: string }) {
   const readOnly = event.status === "archived";
   /** Structure edits (schedule, files, assignments) need the platform. */
   const structureLocked = readOnly || offline;
-  // Default: the live dashboard when the event is about to run or running.
-  const activeTab: Tab = (tab === "devices" && !admin ? null : tab) ?? (event.status === "ready" || event.status === "live" ? "live" : "program");
+  // Default: Live when the event is about to run or running, Post-event once it is over, Pre-event before.
+  const defaultTab: Tab =
+    event.status === "ready" || event.status === "live" ? "live" : event.status === "completed" || event.status === "archived" ? "report" : "checklist";
+  const activeTab: Tab = (tab === "devices" && !admin ? null : tab) ?? defaultTab;
+  const phase = phaseOf(activeTab);
+  if (phase === "pre" || phase === "post") lastSub.current[phase] = activeTab;
 
-  const tabs: { id: Tab; label: string; icon: React.ReactNode; count?: string; live?: boolean; unread?: boolean }[] = [
-    { id: "live", label: "Live", icon: <Radio /> },
-    { id: "program", label: "Program", icon: <ListOrdered />, count: String(items.length) },
-    { id: "files", label: "Files", icon: <Files />, count: String(ws.files.length) },
-    { id: "presentation", label: "Presentation", icon: <MonitorPlay />, live: ws.devices.some((d) => d.online) },
-    ...(admin ? [{ id: "devices" as const, label: "Devices", icon: <MonitorSmartphone />, count: String(ws.devices.length) }] : []),
-    { id: "people", label: "People", icon: <UsersRound />, count: ws.contacts?.length ? String(ws.contacts.length) : undefined },
-    { id: "updates", label: "Updates", icon: <Megaphone />, count: feed.unread ? String(feed.unread) : undefined, unread: feed.unread > 0 },
-    {
-      id: "checklist",
-      label: "Checklist",
-      icon: <CheckSquare />,
-      count: ws.checklist.length ? `${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length}` : undefined,
-    },
-    { id: "report", label: "Report", icon: <NotebookPen /> },
-    { id: "details", label: "Details", icon: <Settings2 /> },
-    { id: "activity", label: "Activity", icon: <Activity /> },
+  const phases: { id: Exclude<Phase, "side">; label: string; icon: React.ReactNode; live?: boolean }[] = [
+    { id: "pre", label: "Pre-event", icon: <ClipboardList /> },
+    { id: "live", label: "Live", icon: <Radio />, live: ws.devices.some((d) => d.online) },
+    { id: "post", label: "Post-event", icon: <NotebookPen /> },
   ];
+  const subTabs: Record<"pre" | "post", { id: Tab; label: string; icon: React.ReactNode; count?: string }[]> = {
+    pre: [
+      { id: "checklist", label: "Checklist", icon: <CheckSquare />, count: ws.checklist.length ? `${ws.checklist.filter((c) => c.done).length}/${ws.checklist.length}` : undefined },
+      { id: "files", label: "Files", icon: <Files />, count: String(ws.files.length) },
+      { id: "details", label: "Details", icon: <Settings2 /> },
+    ],
+    post: [
+      { id: "report", label: "Report", icon: <NotebookPen /> },
+      { id: "activity", label: "Activity", icon: <Activity /> },
+    ],
+  };
+  const sideTitles: Partial<Record<Tab, { label: string; icon: React.ReactNode }>> = {
+    presentation: { label: "Presentation", icon: <MonitorPlay /> },
+    devices: { label: "Devices", icon: <MonitorSmartphone /> },
+    people: { label: "People", icon: <UsersRound /> },
+    updates: { label: "Updates", icon: <Megaphone /> },
+  };
 
   return (
     <div className="stack-lg">
@@ -276,16 +320,39 @@ function StaffWorkspace({ id }: { id: string }) {
 
       <LiveSummary ws={ws} timeline={timeline} />
 
-      <div className="tabs" role="tablist">
-        {tabs.map((t) => (
-          <button key={t.id} role="tab" aria-selected={activeTab === t.id} className={activeTab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
+      <div className="tabs" role="tablist" aria-label="Event phase">
+        {phases.map((t) => (
+          <button
+            key={t.id}
+            role="tab"
+            aria-selected={phase === t.id}
+            className={phase === t.id ? "active" : ""}
+            onClick={() => setTab(t.id === "live" ? "live" : lastSub.current[t.id])}
+          >
             {t.icon}
             {t.label}
-            {t.count && <span className={`tab-count ${t.unread ? "unread" : ""}`}>{t.count}</span>}
             {t.live && <span className="tab-live" title="A presentation computer is online" />}
           </button>
         ))}
       </div>
+      {(phase === "pre" || phase === "post") && (
+        <div className="subtabs" role="tablist" aria-label={phase === "pre" ? "Pre-event" : "Post-event"}>
+          {subTabs[phase].map((t) => (
+            <button key={t.id} role="tab" aria-selected={activeTab === t.id} onClick={() => setTab(t.id)}>
+              {t.icon}
+              {t.label}
+              {t.count && <span className="tab-count">{t.count}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {phase === "side" && sideTitles[activeTab] && (
+        <h2 className="view-title">
+          {sideTitles[activeTab]!.icon}
+          {sideTitles[activeTab]!.label}
+          {activeTab === "updates" && feed.unread > 0 && <span className="tab-count unread">{feed.unread}</span>}
+        </h2>
+      )}
 
       {activeTab === "live" && (
         <LivePanel
@@ -301,19 +368,19 @@ function StaffWorkspace({ id }: { id: string }) {
           onChanged={load}
           onError={setError}
           onNavigate={(t) => setTab(t)}
-        />
-      )}
-      {activeTab === "program" && (
-        <ProgramList
-          eventId={event.id}
-          items={items}
-          files={ws.files}
-          timeline={timeline}
-          readOnly={readOnly}
-          offline={offline}
-          defaultStart={toLocalInput(event.startsAt)}
-          onChanged={load}
-          onError={setError}
+          program={
+            <ProgramList
+              eventId={event.id}
+              items={items}
+              files={ws.files}
+              timeline={timeline}
+              readOnly={readOnly}
+              offline={offline}
+              defaultStart={toLocalInput(event.startsAt)}
+              onChanged={load}
+              onError={setError}
+            />
+          }
         />
       )}
       {activeTab === "files" && (
@@ -682,6 +749,57 @@ function activityIcon(action: string) {
   if (action.startsWith("presentation.") || action.startsWith("readiness.") || action.startsWith("event.devices")) return <MonitorPlay />;
   if (action.startsWith("item.")) return <ListOrdered />;
   return <Activity />;
+}
+
+/** The event's side nav (next to the main one). */
+function EventSideNav({
+  id,
+  title,
+  active,
+  admin,
+  unread,
+  contacts,
+  devices,
+  online,
+}: {
+  id: string;
+  title: string;
+  active: Tab | null;
+  admin: boolean;
+  unread: number;
+  contacts: number;
+  devices: number;
+  online: boolean;
+}) {
+  const items: { tab: Tab; label: string; icon: React.ReactNode; count?: string; unread?: boolean; live?: boolean }[] = [
+    { tab: "presentation", label: "Presentation", icon: <MonitorPlay />, live: online },
+    ...(admin ? [{ tab: "devices" as const, label: "Devices", icon: <MonitorSmartphone />, count: String(devices) }] : []),
+    { tab: "people", label: "People", icon: <UsersRound />, count: contacts ? String(contacts) : undefined },
+    { tab: "updates", label: "Updates", icon: <Megaphone />, count: unread ? String(unread) : undefined, unread: unread > 0 },
+  ];
+  return (
+    <nav aria-label="This event" data-testid="event-nav">
+      <div className="subnav-head">
+        <span className="eyebrow">This event</span>
+        <strong>{title}</strong>
+      </div>
+      {items.map((i) => (
+        <Link
+          key={i.tab}
+          href={`/events/${id}?tab=${i.tab}`}
+          scroll={false}
+          className={active === i.tab ? "active" : ""}
+          aria-current={active === i.tab ? "page" : undefined}
+          title={i.label}
+        >
+          {i.icon}
+          <span className="label">{i.label}</span>
+          {i.count && <span className={`tab-count ${i.unread ? "unread" : ""}`}>{i.count}</span>}
+          {i.live && <span className="tab-live" title="A presentation computer is online" />}
+        </Link>
+      ))}
+    </nav>
+  );
 }
 
 type ViewerTab = "program" | "people" | "updates";

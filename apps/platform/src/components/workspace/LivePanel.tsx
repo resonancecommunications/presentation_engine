@@ -37,7 +37,6 @@ import type { ChecklistRow, EventDeviceRow, EventRow, FileRow, ItemRow } from "@
 import { ReadinessPanel } from "./ReadinessPanel";
 import { syncEngine } from "@/lib/offline/sync";
 import { RemarksEditor } from "@/components/RemarksEditor";
-import { Timeline } from "./Timeline";
 import { FileIcon } from "@/components/fileIcons";
 
 const AUTO_SHOW_KEY = "resonance.autoShowFirstFile";
@@ -76,6 +75,7 @@ export function LivePanel({
   onChanged,
   onError,
   onNavigate,
+  program,
 }: {
   event: EventRow;
   items: ItemRow[];
@@ -88,7 +88,9 @@ export function LivePanel({
   offline: boolean;
   onChanged: () => Promise<void>;
   onError: (m: string) => void;
-  onNavigate: (tab: "program" | "presentation" | "checklist") => void;
+  onNavigate: (tab: "presentation" | "checklist") => void;
+  /** The run of show (program list), shown under the running item in the left column. */
+  program: React.ReactNode;
 }) {
   const [devices, setDevices] = useState(initialDevices);
   const [deviceId, setDeviceId] = useState<string | null>(null);
@@ -228,6 +230,7 @@ export function LivePanel({
           </span>
         </div>
       )}
+      <div className="live-area">
       <div className="live-grid">
         <div className="col">
           {/* current item */}
@@ -285,35 +288,18 @@ export function LivePanel({
             )}
           </div>
 
-          {/* next item */}
-          {next && (
-            <div className="card stack">
-              <div className="spread">
-                <span className="badge badge-info">Next</span>
-                {tNext && (
-                  <span className={`timing mono ${tNext.projectedDelayMinutes ? "late" : ""}`}>
-                    <span>
-                      <Clock />
-                      {fmtTime(tNext.projectedStart)}
-                      {tNext.projectedDelayMinutes ? ` (${fmtDelta(tNext.projectedDelayMinutes)})` : ""}
-                    </span>
-                  </span>
-                )}
-              </div>
-              <h3>{next.title}</h3>
-              {fileButtons(next)}
-            </div>
-          )}
-
-          <div className="card stack">
+          {/* the run of show: every item, with start / complete / edit */}
+          <div className="stack" data-testid="run-of-show">
             <div className="card-head">
-              <h3>Timeline</h3>
-              <button className="btn-sm btn-ghost" onClick={() => onNavigate("program")}>
-                Edit program
-                <ChevronRight />
-              </button>
+              <h3>Program</h3>
+              {next && tNext && (
+                <span className="muted small">
+                  Next: <strong>{next.title}</strong> · {fmtTime(tNext.projectedStart)}
+                  {tNext.projectedDelayMinutes ? ` (${fmtDelta(tNext.projectedDelayMinutes)})` : ""}
+                </span>
+              )}
             </div>
-            <Timeline items={items} timeline={timeline} now={now} onSelect={() => onNavigate("program")} />
+            {program}
           </div>
         </div>
 
@@ -461,6 +447,7 @@ export function LivePanel({
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

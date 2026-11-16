@@ -101,6 +101,9 @@ _Last updated: 2026-11-14 (session 6)_
       program with live timing, contacts and updates only; every staff route refuses viewers
 - [x] Updates feed per event (everyone posts, staff mark important → banner), unread badge,
       Web Push notifications per device and per event
+- [x] Event workspace by phase: Pre-event (checklist, files, details), Live (the program beside the
+      screen and controls), Post-event (report, activity); Presentation, Devices, People and Updates
+      in the event's own side nav, next to the main one (icon rail on narrower screens)
 - [x] Event Devices tab (administrators): presentation computers (assign / remove), paired
       controllers (unpair), viewers and their notification devices (remove)
 - [x] Leave an event from the desktop app; administrators remove a computer from an event (Devices tab);

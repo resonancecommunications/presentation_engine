@@ -15,10 +15,18 @@ const ME_KEY = "resonance.me";
 const MeContext = createContext<Me | null>(null);
 export const useMe = () => useContext(MeContext);
 
+/**
+ * A page can show a second side nav next to the main one (the event page
+ * lists its Presentation, Devices, People and Updates there).
+ */
+const SubnavContext = createContext<(node: React.ReactNode) => void>(() => {});
+export const useSetSubnav = () => useContext(SubnavContext);
+
 /** Authenticated page frame: loads the current user (redirects to /login on 401). */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [navOpen, setNavOpen] = useState(false);
+  const [subnav, setSubnav] = useState<React.ReactNode>(null);
   const pathname = usePathname();
 
   useEffect(() => {
@@ -76,7 +84,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <MeContext.Provider value={me}>
-      <div className={`app ${navOpen ? "nav-open" : ""}`}>
+      <SubnavContext.Provider value={setSubnav}>
+      <div className={`app ${navOpen ? "nav-open" : ""} ${subnav ? "with-subnav" : ""}`}>
         <header className="mobile-bar">
           <button className="btn-ghost btn-icon" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
             <MenuIcon />
@@ -118,11 +127,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
+        {subnav && <aside className="subnav">{subnav}</aside>}
         <main className="main">
           <div className="container">{children}</div>
         </main>
       </div>
       <DialogHost />
+      </SubnavContext.Provider>
     </MeContext.Provider>
   );
 }

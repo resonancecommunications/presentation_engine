@@ -35,6 +35,20 @@ async function until<T>(fn: () => T | Promise<T>, what: string, timeoutMs = 30_0
   }
 }
 
+/** Opens a view of the event workspace: phase tabs, their sub-tabs, or the event side nav. */
+async function openView(p: Page, name: string) {
+  if (name === "Program" || name === "Live") return p.getByRole("tablist", { name: "Event phase" }).getByRole("tab", { name: /Live/ }).click();
+  if (["Checklist", "Files", "Details"].includes(name)) {
+    await p.getByRole("tab", { name: "Pre-event" }).click();
+    return p.getByRole("tab", { name: new RegExp(name) }).click();
+  }
+  if (["Report", "Activity"].includes(name)) {
+    await p.getByRole("tab", { name: "Post-event" }).click();
+    return p.getByRole("tab", { name: new RegExp(name) }).click();
+  }
+  return p.getByTestId("event-nav").getByRole("link", { name: new RegExp(name) }).click();
+}
+
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
 const page = await browser.newPage({ viewport: { width: 1180, height: 900 } }); // landscape tablet
 page.on("pageerror", (e) => console.error("[page error]", e.message));
@@ -62,7 +76,7 @@ try {
   step(`created event ${eventId}`);
 
   // ---- program items
-  await page.getByRole("tab", { name: /Program/ }).click();
+  await openView(page, "Program");
   const addForm = page.locator("form", { has: page.getByRole("heading", { name: "Add program item" }) });
   for (const [name, mins] of [["Opening", "15"], ["Keynote", "30"]] as const) {
     await addForm.getByLabel("Title", { exact: true }).fill(name);
@@ -73,7 +87,7 @@ try {
   step("added program items");
 
   // ---- files
-  await page.getByRole("tab", { name: /Files/ }).click();
+  await openView(page, "Files");
   await page.locator('input[type="file"][multiple]').setInputFiles([
     { name: "Opening deck.pptx", mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation", buffer: makePptx(3) },
     { name: "Agenda.pdf", mimeType: "application/pdf", buffer: makePdf(2) },
@@ -84,7 +98,7 @@ try {
   step("uploaded .pptx and PDF through the Files tab");
 
   // ---- assign files to items via the item editor
-  await page.getByRole("tab", { name: /Program/ }).click();
+  await openView(page, "Program");
   for (const [item, file] of [["Opening", "Opening deck.pptx"], ["Keynote", "Agenda.pdf"]] as const) {
     const card = page.locator(".card.item", { has: page.locator(".item-title", { hasText: item }) });
     await card.getByRole("button", { name: "Edit" }).click();
@@ -96,7 +110,7 @@ try {
 
   // ---- the administrator opens joining; the presentation computer joins from the desktop app with the PIN
   const deviceName = `UI check receiver ${Date.now().toString(36)}`;
-  await page.getByRole("tab", { name: /Presentation/ }).click();
+  await openView(page, "Presentation");
   const joinCard = page.getByTestId("join-card");
   await joinCard.getByRole("button", { name: "Open joining" }).click();
   const pin = (await joinCard.getByTestId("join-pin").innerText()).trim();
@@ -121,7 +135,7 @@ try {
   await operatorConsole.getByRole("button", { name: "Join", exact: true }).click();
   await until(() => receiver!.state.receiver.joinedEvent?.id === eventId, "the computer joined the event");
   await page.reload();
-  await page.getByRole("tab", { name: /Presentation/ }).click();
+  await openView(page, "Presentation");
   await page.locator(".item-title", { hasText: deviceName }).waitFor();
   step("presentation computer joined from the desktop app with the PIN and appears in the Presentation tab");
   await operatorConsole.close();
@@ -142,11 +156,11 @@ try {
   await tabletPage.fill('input[inputmode="numeric"]', receiver.pairing.pin);
   await tabletPage.click('button[type="submit"]');
   await tabletPage.getByRole("button", { name: "Agenda.pdf" }).waitFor();
-  await page.getByRole("tab", { name: /Files/ }).click();
+  await openView(page, "Files");
   const addedAt = Date.now();
   await page.locator('input[type="file"][multiple]').setInputFiles([{ name: "Late addition.pdf", mimeType: "application/pdf", buffer: makePdf(1) }]);
   await page.locator(".item-title", { hasText: "Late addition.pdf" }).waitFor();
-  await page.getByRole("tab", { name: /Program/ }).click();
+  await openView(page, "Program");
   const keynote = page.locator(".card.item", { has: page.locator(".item-title", { hasText: "Keynote" }) });
   await keynote.getByRole("button", { name: "Edit" }).click();
   await keynote.getByLabel("Add a file").selectOption({ label: "Late addition.pdf (Document)" });
@@ -172,14 +186,14 @@ try {
   await tabletPage.close();
 
   // ---- readiness turns green
-  await page.getByRole("tab", { name: /Presentation/ }).click();
+  await openView(page, "Presentation");
   await page.getByRole("button", { name: "Re-check" }).click();
   await page.locator(".ready-banner", { hasText: "Ready to start" }).waitFor({ timeout: 30_000 });
   await shot(page, "2-presentation-readiness");
   step("readiness check: Ready to start");
 
   // ---- live dashboard: start item -> deck shows on the display (relay)
-  await page.getByRole("tab", { name: "Live" }).click();
+  await openView(page, "Live");
   await page.getByText("Connected", { exact: true }).waitFor({ timeout: 30_000 });
   // The event is still Draft: the dashboard must say so.
   await page.getByTestId("not-ready-warning").getByText("This event is not marked Ready").waitFor();
@@ -208,7 +222,8 @@ try {
 
   await page.getByRole("button", { name: "10 min", exact: true }).click();
   await until(() => receiver!.state.timer.durationSeconds === 600, "timer 10 min");
-  await page.getByRole("button", { name: "Start", exact: true }).click();
+  // the stage timer is in the right column (the program list on the left has its own Start buttons)
+  await page.locator(".live-grid > .col").nth(1).getByRole("button", { name: "Start", exact: true }).click();
   await until(() => receiver!.state.timer.running, "timer running");
   await page.getByRole("button", { name: "Show on projector" }).click();
   await until(() => receiver!.state.timer.visible, "timer shown");
@@ -236,7 +251,7 @@ try {
   step("warning disappears once the event is marked Ready");
 
   // ---- checklist
-  await page.getByRole("tab", { name: /Checklist/ }).click();
+  await openView(page, "Checklist");
   await page.getByRole("button", { name: "Add starter checklist" }).click();
   const first = page.locator(".check-row input[type=checkbox]").first();
   await first.check();
@@ -245,7 +260,7 @@ try {
   step("starter checklist added and an item ticked");
 
   // ---- event report: notes, a photo, the printable PDF page
-  await page.getByRole("tab", { name: /Report/ }).click();
+  await openView(page, "Report");
   const day = page.getByTestId("report-day").first();
   await day.getByLabel(/Notes for the day/).fill("Opening ran 10 minutes late; keynote on time.");
   await day.getByRole("button", { name: "Save notes" }).click();
@@ -269,7 +284,7 @@ try {
   await display2.goto(`${receiver.localUrl}/display?screen=side`);
   await until(() => receiver!.state.screens.some((s) => s.id === "side" && s.connected), "second screen connected");
   await receiver.scheduler.heartbeat();
-  await page.getByRole("tab", { name: "Live" }).click();
+  await openView(page, "Live");
   await page.getByRole("button", { name: /2 · Screen 2/ }).click({ timeout: 15_000 });
   await page.getByRole("button", { name: /Late addition\.pdf/ }).click();
   await until(() => receiver!.state.screens.find((s) => s.id === "side")?.current?.name === "Late addition.pdf", "file on screen 2");
@@ -279,7 +294,7 @@ try {
   await display2.close();
 
   // ---- people: a contact with a role, tap-to-call
-  await page.getByRole("tab", { name: /People/ }).click();
+  await openView(page, "People");
   await page.getByRole("button", { name: "Add contact" }).click();
   const contactForm = page.getByTestId("contact-form");
   await contactForm.getByLabel("Name").fill("Sam Stage");
@@ -319,9 +334,9 @@ try {
   await viewer.getByTestId("update-composer").getByRole("textbox").fill("Doors are open, queue at entrance B");
   await viewer.getByRole("button", { name: "Post" }).click();
   await viewer.getByTestId("update-feed").getByText("Doors are open").waitFor();
-  await page.getByRole("tab", { name: /Updates\s*1/ }).waitFor({ timeout: 20_000 });
+  await page.getByTestId("event-nav").getByRole("link", { name: /Updates\s*1/ }).waitFor({ timeout: 20_000 });
   step("viewer posted an update; the coordinator's Updates tab shows 1 unread");
-  await page.getByRole("tab", { name: /Updates/ }).click();
+  await openView(page, "Updates");
   await page.getByText("Doors are open, queue at entrance B").waitFor();
   await page.getByTestId("update-composer").getByRole("textbox").fill("Keynote moved to 10:30");
   await page.getByLabel(/Important/).check();
@@ -339,14 +354,14 @@ try {
   await page.getByText(/sting\.mp4 ·/).waitFor();
   await until(() => existsSync(path.join(dataDir, "Events", eventId, "_transition")) && readdirSync(path.join(dataDir, "Events", eventId, "_transition")).some((n) => n.endsWith(".mp4")), "transition video synced to the presentation computer", 60_000);
   await page.goto(`${BASE}/events/${eventId}`);
-  await page.getByRole("tab", { name: /Presentation/ }).click();
+  await openView(page, "Presentation");
   await page.getByTestId("transition-card").getByText("sting.mp4").waitFor();
   step("default transition uploaded in Branding; the presentation computer downloaded it; the event uses it");
 
   // ---- Devices tab (administrators): the computer, the tablet paired with it, the viewer
   await receiver.scheduler.heartbeat(); // fresh list of paired tablets
   await page.reload();
-  await page.getByRole("tab", { name: /Devices/ }).click();
+  await openView(page, "Devices");
   await page.getByTestId("event-device").filter({ hasText: deviceName }).waitFor();
   await page.getByTestId("event-controller").first().waitFor();
   await page.getByTestId("event-viewer").filter({ hasText: "Vera Viewer" }).waitFor();
