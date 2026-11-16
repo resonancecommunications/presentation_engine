@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { AlertCircle, Download, FilePlus2, Files as FilesIcon, Globe, History, Link2, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
 import { confirmDialog, Menu, promptDialog } from "@/components/ui";
 import { FileIcon } from "@/components/fileIcons";
-import { ACCEPTED_EXTENSIONS, FILE_CATEGORY_LABELS, LINK_MIME } from "@resonance/shared";
+import { ACCEPTED_EXTENSIONS, FILE_CATEGORIES, FILE_CATEGORY_LABELS, LINK_MIME, type FileCategory } from "@resonance/shared";
+import { TransitionCard } from "./PresentationPanel";
 import { api, errorMessage } from "@/lib/api";
 import { uploadFile } from "@/lib/upload";
 import { fmtBytes, fmtDateTime } from "@/lib/format";
@@ -33,6 +34,11 @@ const ACCEPT = ACCEPTED_EXTENSIONS.join(",");
 export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged, onError }: Props) {
   const [jobs, setJobs] = useState<UploadJob[]>([]);
   const [dragging, setDragging] = useState(false);
+  // Filter by kind of file; only kinds the event has are offered.
+  const [kind, setKind] = useState<FileCategory | "all">("all");
+  const kinds = FILE_CATEGORIES.filter((c) => files.some((f) => f.category === c));
+  const activeKind = kind !== "all" && kinds.includes(kind) ? kind : "all";
+  const shown = activeKind === "all" ? files : files.filter((f) => f.category === activeKind);
   const inputRef = useRef<HTMLInputElement>(null);
   // Sync badges only for computers assigned to this event.
   const activeDevices = devices.filter((d) => !d.revokedAt);
@@ -60,6 +66,7 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
 
   return (
     <div className="stack-lg">
+      <TransitionCard eventId={eventId} readOnly={readOnly} onError={onError} />
       {!readOnly && (
         <div
           className={`dropzone ${dragging ? "dragging" : ""}`}
@@ -139,8 +146,21 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
       )}
 
       {files.length > 0 && (
+        <div className="filter-chips" role="group" aria-label="Show files of kind" data-testid="file-filter">
+          <button type="button" aria-pressed={activeKind === "all"} onClick={() => setKind("all")}>
+            All <span className="chip-count">{files.length}</span>
+          </button>
+          {kinds.map((c) => (
+            <button key={c} type="button" aria-pressed={activeKind === c} onClick={() => setKind(c)}>
+              {FILE_CATEGORY_LABELS[c]} <span className="chip-count">{files.filter((f) => f.category === c).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {files.length > 0 && (
         <div className="file-list">
-          {files.map((f) => (
+          {shown.map((f) => (
             <FileCard
               key={`${f.id}-v${f.currentVersion}`}
               file={f}

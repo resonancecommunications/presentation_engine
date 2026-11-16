@@ -216,8 +216,7 @@ transition video, while the next file opens underneath. It then shows the file
 and starts it if it is a video or audio.
 
 - **Which video:** administrators upload a default under **Admin → Branding**.
-  An event can use its own video or turn transitions off (event →
-  **Presentation** tab).
+  An event can use its own video or turn transitions off (event → **Files**).
 - **Downloads:** the computer downloads the video with the event's files. If it
   isn't there yet, nothing plays and the file simply opens.
 - **When it doesn't play:** another file of the same item, a file opened from

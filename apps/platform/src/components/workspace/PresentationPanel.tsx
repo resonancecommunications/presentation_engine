@@ -9,19 +9,6 @@ import { api, errorMessage } from "@/lib/api";
 import { fmtDateTime } from "@/lib/format";
 import type { EventDeviceRow, FileRow, TransitionVideoInfo } from "@/lib/types";
 
-/**
- * The event's presentation: the transition video between items. Readiness is
- * shown above it; the presentation computers (joining, status, live control,
- * assignment) are in the Devices view.
- */
-export function PresentationPanel({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
-  return (
-    <div className="stack-lg">
-      <TransitionCard eventId={eventId} readOnly={readOnly} onError={onError} />
-    </div>
-  );
-}
-
 /** One presentation computer: status from its heartbeat, live control, and (administrators) its actions. */
 export function DeviceCard({ device: d, eventId, files, actions }: { device: EventDeviceRow; eventId: string; files: FileRow[]; actions?: React.ReactNode }) {
   const s = d.lastStatus;
@@ -260,7 +247,7 @@ interface EventTransition {
  * item: the default (Admin → Branding), this event's own video (administrators
  * upload it) or none.
  */
-function TransitionCard({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
+export function TransitionCard({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
   const me = useMe();
   const admin = me?.role === "admin";
   const [t, setT] = useState<EventTransition | null>(null);

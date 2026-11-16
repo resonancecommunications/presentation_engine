@@ -117,7 +117,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </nav>
           <div className="sidebar-foot">
-            <SyncBadge />
             <div className="row-nowrap">
               <Link href="/account" className="user-chip grow">
                 <span className="avatar">{initials(me.name)}</span>

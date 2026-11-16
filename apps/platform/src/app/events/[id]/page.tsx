@@ -46,7 +46,6 @@ import { fmtDate, fmtDateTime, fmtDelta, fmtTime, toLocalInput } from "@/lib/for
 import type { ActivityRow, DeviceRow, EventRow, Workspace } from "@/lib/types";
 import { ProgramList } from "@/components/workspace/ProgramList";
 import { FilesPanel } from "@/components/workspace/FilesPanel";
-import { PresentationPanel } from "@/components/workspace/PresentationPanel";
 import { LivePanel } from "@/components/workspace/LivePanel";
 import { ChecklistPanel } from "@/components/workspace/ChecklistPanel";
 import { ReadinessPanel } from "@/components/workspace/ReadinessPanel";
@@ -373,8 +372,15 @@ function StaffWorkspace({ id }: { id: string }) {
           onError={setError}
         />
       )}
-      {activeTab === "presentation" && !offline && <ReadinessPanel eventId={event.id} onError={setError} />}
-      {activeTab === "presentation" && <PresentationPanel eventId={event.id} readOnly={structureLocked} onError={setError} />}
+      {activeTab === "presentation" &&
+        (offline ? (
+          <div className="card empty">
+            <WifiOff />
+            <span>The readiness check needs a connection.</span>
+          </div>
+        ) : (
+          <ReadinessPanel eventId={event.id} onError={setError} />
+        ))}
       {activeTab === "devices" && (
         <DevicesPanel eventId={event.id} assigned={ws.devices} allDevices={devices} files={ws.files} admin={admin} readOnly={structureLocked} onChanged={load} onError={setError} />
       )}

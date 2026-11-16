@@ -171,6 +171,8 @@
   background: var(--surface); color: var(--text-2); border-color: var(--border);
 }
 .filter-chips button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.filter-chips .chip-count { margin-left: 4px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; opacity: 0.7; }
+[data-testid="file-filter"] { flex-wrap: wrap; }
 
 .event-list { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow-xs); }
 .event-row {

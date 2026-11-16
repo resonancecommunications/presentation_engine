@@ -352,9 +352,15 @@ try {
   await page.getByText(/sting\.mp4 ·/).waitFor();
   await until(() => existsSync(path.join(dataDir, "Events", eventId, "_transition")) && readdirSync(path.join(dataDir, "Events", eventId, "_transition")).some((n) => n.endsWith(".mp4")), "transition video synced to the presentation computer", 60_000);
   await page.goto(`${BASE}/events/${eventId}`);
-  await openView(page, "Presentation");
+  await openView(page, "Files");
   await page.getByTestId("transition-card").getByText("sting.mp4").waitFor();
-  step("default transition uploaded in Branding; the presentation computer downloaded it; the event uses it");
+  // the filter shows one kind of file
+  const filter = page.getByTestId("file-filter");
+  await filter.getByRole("button", { name: /^Document/ }).click();
+  const docCount = await page.locator(".file-list > *").count();
+  await filter.getByRole("button", { name: /^All/ }).click();
+  if (docCount < 1 || docCount >= (await page.locator(".file-list > *").count())) throw new Error("the Document filter did not narrow the list");
+  step("default transition uploaded in Branding; the presentation computer downloaded it; the Files page shows it; the file filter narrows the list");
 
   // ---- Devices tab (administrators): the computer, the tablet paired with it, the viewer
   await receiver.scheduler.heartbeat(); // fresh list of paired tablets
