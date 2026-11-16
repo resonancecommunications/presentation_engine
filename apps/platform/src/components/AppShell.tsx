@@ -22,11 +22,16 @@ export const useMe = () => useContext(MeContext);
 const SubnavContext = createContext<(node: React.ReactNode) => void>(() => {});
 export const useSetSubnav = () => useContext(SubnavContext);
 
+/** A page can show a title bar across the top of the content, sticking while it scrolls. */
+const TopbarContext = createContext<(node: React.ReactNode) => void>(() => {});
+export const useSetTopbar = () => useContext(TopbarContext);
+
 /** Authenticated page frame: loads the current user (redirects to /login on 401). */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [navOpen, setNavOpen] = useState(false);
   const [subnav, setSubnav] = useState<React.ReactNode>(null);
+  const [topbar, setTopbar] = useState<React.ReactNode>(null);
   const pathname = usePathname();
 
   useEffect(() => {
@@ -85,6 +90,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <MeContext.Provider value={me}>
       <SubnavContext.Provider value={setSubnav}>
+      <TopbarContext.Provider value={setTopbar}>
       <div className={`app ${navOpen ? "nav-open" : ""} ${subnav ? "with-subnav" : ""}`}>
         <header className="mobile-bar">
           <button className="btn-ghost btn-icon" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
@@ -129,10 +135,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {subnav && <aside className="subnav">{subnav}</aside>}
         <main className="main">
+          {topbar && (
+            <header className="topbar">
+              <div className="topbar-inner">{topbar}</div>
+            </header>
+          )}
           <div className="container">{children}</div>
         </main>
       </div>
       <DialogHost />
+      </TopbarContext.Provider>
       </SubnavContext.Provider>
     </MeContext.Provider>
   );

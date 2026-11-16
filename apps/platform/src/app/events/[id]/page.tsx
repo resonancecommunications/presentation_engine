@@ -55,7 +55,7 @@ import { buildReport } from "@/lib/report";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 import { RemarksEditor } from "@/components/RemarksEditor";
 import { confirmDialog } from "@/components/ui";
-import { useMe, useSetSubnav } from "@/components/AppShell";
+import { useMe, useSetSubnav, useSetTopbar } from "@/components/AppShell";
 import { PeoplePanel } from "@/components/workspace/PeoplePanel";
 import { DevicesPanel } from "@/components/workspace/DevicesPanel";
 import { ImportantBanner, UpdatesPanel, useEventUpdates } from "@/components/workspace/Updates";
@@ -231,6 +231,21 @@ function StaffWorkspace({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setSubnav, navKey, tab, admin]);
   useEffect(() => () => setSubnav(null), [setSubnav]);
+
+  // The current view's title, as the bar across the top of the content.
+  const setTopbar = useSetTopbar();
+  const topTab: Tab | null = navEvent ? (tab ?? defaultTabFor(navEvent.status)) : null;
+  useEffect(() => {
+    if (!navEvent || !topTab) return;
+    const p = phaseOf(topTab);
+    setTopbar(
+      <div className="view-head" data-testid="view-title">
+        <span className="eyebrow">{p === "side" ? navEvent.title : `${PHASE_LABELS[p]} · ${navEvent.title}`}</span>
+        <h1>{TAB_LABELS[topTab]}</h1>
+      </div>,
+    );
+  }, [setTopbar, navEvent?.title, topTab]);
+  useEffect(() => () => setTopbar(null), [setTopbar]);
   const offline = snapshotAt !== null || !sync.online;
   const notices = sync.notices.filter((n) => n.eventId === id);
 
@@ -276,10 +291,6 @@ function StaffWorkspace({ id }: { id: string }) {
 
   return (
     <div className="stack-lg">
-      <header className="view-head" data-testid="view-title">
-        <span className="eyebrow">{phase === "side" ? event.title : `${PHASE_LABELS[phase]} · ${event.title}`}</span>
-        <h1>{TAB_LABELS[activeTab]}</h1>
-      </header>
       {offline && (
         <div className="notice" role="status" data-testid="offline-banner">
           <WifiOff />

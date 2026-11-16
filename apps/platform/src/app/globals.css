@@ -91,7 +91,10 @@
 .status-flow li.done .dot { background: var(--ok); }
 .status-flow li.current { background: var(--ink); color: #fff; font-weight: 600; }
 .status-flow li.current .dot { background: var(--teal); }
-.view-head { display: flex; flex-direction: column; gap: 4px; }
+/* Page title bar: across the top of the content, sticking while the page scrolls */
+.topbar { position: sticky; top: 0; z-index: 15; background: var(--surface); border-bottom: 1px solid var(--border); }
+.topbar-inner { max-width: 1240px; margin: 0 auto; padding: 16px 32px; }
+.view-head { display: flex; flex-direction: column; gap: 2px; }
 .view-head .eyebrow { color: var(--muted); }
 .view-head h1 { font-size: var(--text-2xl); }
 .container { max-width: 1240px; margin: 0 auto; padding: 28px 32px 64px; }
@@ -117,6 +120,8 @@
   .nav-item { flex: 0 0 auto; }
   .app.nav-open .scrim { display: block; position: fixed; inset: 0; z-index: 29; background: var(--overlay); }
   .container { padding: 18px 16px 48px; }
+  .topbar { top: 53px; }
+  .topbar-inner { padding: 12px 16px; }
 }
 
 .center-screen { min-height: 100vh; display: grid; place-items: center; padding: 16px; color: var(--muted); }
