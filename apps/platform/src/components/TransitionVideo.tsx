@@ -115,11 +115,25 @@ export function TransitionVideo({
           </div>
         ) : (
           canEdit && (
-            <div className="row">
+            <div
+              className="dropzone transition-drop"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                void pick(e.dataTransfer.files?.[0]);
+              }}
+            >
               {fileInput}
-              <button className="btn-sm" disabled={progress !== null} onClick={() => input.current?.click()}>
+              <span className="dz-icon">
                 <Upload />
-                {progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : "Upload a transition video"}
+              </span>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <strong>{progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : "Upload the transition video"}</strong>
+                <div className="muted small">Drop it here or choose it. MP4, MOV or WebM; keep it short (2–5 seconds).</div>
+              </div>
+              <button className="btn-primary" disabled={progress !== null} onClick={() => input.current?.click()}>
+                <Upload />
+                Choose video
               </button>
             </div>
           )

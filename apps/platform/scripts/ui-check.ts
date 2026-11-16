@@ -348,12 +348,19 @@ try {
   // ---- transition video: the event's own, uploaded on Files, reaches the presentation computer
   await openView(page, "Files");
   const tcard = page.getByTestId("transition-card");
-  if (!(await tcard.getByRole("radio", { name: "Off" }).isChecked())) throw new Error("transitions should be off before a video is uploaded");
-  if (!(await tcard.getByRole("radio", { name: "Custom" }).isDisabled())) throw new Error("Custom should wait for a video");
+  const toggle = tcard.getByRole("checkbox");
+  if (await toggle.isChecked()) throw new Error("transitions should be off before a video is uploaded");
+  if (await tcard.getByTestId("transition-video").count()) throw new Error("nothing should show while transitions are off");
+  if (SHOTS) await tcard.screenshot({ path: path.join(SHOTS, "transition-off.png") });
+  await toggle.check(); // on: the upload card appears
+  await tcard.getByText("Upload the transition video").waitFor();
+  if (SHOTS) await tcard.screenshot({ path: path.join(SHOTS, "transition-upload.png") });
   const sting = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.alloc(2048, 3)]);
   await tcard.getByTestId("transition-video").locator('input[type="file"]').setInputFiles({ name: "sting.mp4", mimeType: "video/mp4", buffer: sting });
   await tcard.getByText("sting.mp4").waitFor();
-  await until(async () => tcard.getByRole("radio", { name: "Custom" }).isChecked(), "Custom selected after the upload");
+  await page.reload();
+  await page.getByTestId("transition-card").getByText("sting.mp4").waitFor(); // still on after a reload (saved as custom)
+  if (SHOTS) await page.getByTestId("transition-card").screenshot({ path: path.join(SHOTS, "transition-on.png") });
   await until(() => existsSync(path.join(dataDir, "Events", eventId, "_transition")) && readdirSync(path.join(dataDir, "Events", eventId, "_transition")).some((n) => n.endsWith(".mp4")), "transition video synced to the presentation computer", 60_000);
   // the filter shows one kind of file
   const filter = page.getByTestId("file-filter");
@@ -362,7 +369,7 @@ try {
   const docCount = await fileList.locator("> *").count();
   await filter.getByRole("button", { name: /^All/ }).click();
   if (docCount < 1 || docCount >= (await fileList.locator("> *").count())) throw new Error("the Document filter did not narrow the list");
-  step("transition video uploaded on Files (Custom turns on); the presentation computer downloaded it; the file filter narrows the list");
+  step("transition switched on and its video uploaded on Files; the presentation computer downloaded it; the file filter narrows the list");
 
   // ---- Devices tab (administrators): the computer, the tablet paired with it, the viewer
   await receiver.scheduler.heartbeat(); // fresh list of paired tablets

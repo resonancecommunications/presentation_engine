@@ -262,6 +262,9 @@ export function TransitionCard({ eventId, readOnly, onError }: { eventId: string
     void load();
   }, [load]);
 
+  // Turned on without a video yet: show the upload card (uploading turns it on for real).
+  const [wantOn, setWantOn] = useState(false);
+
   async function setMode(mode: EventTransition["mode"]) {
     setBusy(true);
     try {
@@ -274,42 +277,52 @@ export function TransitionCard({ eventId, readOnly, onError }: { eventId: string
   }
 
   if (!t) return null;
-  const options: { mode: EventTransition["mode"]; label: string; disabled?: boolean }[] = [
-    { mode: "custom", label: "Custom", disabled: !t.own },
-    { mode: "off", label: "Off" },
-  ];
+  const on = t.mode === "custom" || wantOn;
+
+  async function toggle() {
+    if (on) {
+      setWantOn(false);
+      if (t!.mode === "custom") await setMode("off");
+    } else if (t!.own) {
+      await setMode("custom");
+    } else {
+      setWantOn(true);
+    }
+  }
+
   return (
     <section className="card stack" data-testid="transition-card">
-      <div className="transition-head">
-        <h3>
-          <Clapperboard className="card-title-icon" /> Transition between items
-        </h3>
-        <div className="radio-row" role="radiogroup" aria-label="Transition video">
-          {options.map((o) => (
-            <label key={o.mode} className="radio-inline" title={o.disabled ? "Upload the event's transition video first" : undefined}>
-              <input type="radio" name={`transition-${eventId}`} checked={t.mode === o.mode} disabled={readOnly || busy || o.disabled} onChange={() => void setMode(o.mode)} />
-              {o.label}
-            </label>
-          ))}
-        </div>
-      </div>
-      <p className="muted small" style={{ margin: 0 }}>
-        Plays full screen on the presentation computer when the program moves to another item, while the next file opens underneath.
-      </p>
-      {(t.own || (admin && !readOnly)) && (
-        <TransitionVideo
-          video={t.own}
-          previewUrl={t.own ? `/api/transitions/${t.own.id}/content` : null}
-          uploadUrl={`/api/events/${eventId}/transition`}
-          canEdit={admin && !readOnly}
-          onUploaded={load}
-          onRemove={async () => {
-            setT((await api<{ transition: EventTransition }>(`/api/events/${eventId}/transition`, { method: "DELETE" })).transition);
-          }}
-          onError={onError}
-        />
-      )}
-      {!t.own && !admin && <span className="muted small">No transition video yet: an administrator uploads one.</span>}
+      <label className="toggle-head">
+        <input type="checkbox" className="big-radio" checked={on} disabled={readOnly || busy} onChange={() => void toggle()} aria-describedby={`transition-desc-${eventId}`} />
+        <span className="stack-sm" style={{ gap: 2, minWidth: 0 }}>
+          <span className="toggle-title">
+            <Clapperboard className="card-title-icon" /> Transition between items
+          </span>
+          <span className="muted small" id={`transition-desc-${eventId}`}>
+            Plays full screen on the presentation computer when the program moves to another item, while the next file opens underneath.
+          </span>
+        </span>
+      </label>
+      {on &&
+        (t.own || (admin && !readOnly) ? (
+          <TransitionVideo
+            video={t.own}
+            previewUrl={t.own ? `/api/transitions/${t.own.id}/content` : null}
+            uploadUrl={`/api/events/${eventId}/transition`}
+            canEdit={admin && !readOnly}
+            onUploaded={async () => {
+              setWantOn(false);
+              await load();
+            }}
+            onRemove={async () => {
+              setWantOn(false);
+              setT((await api<{ transition: EventTransition }>(`/api/events/${eventId}/transition`, { method: "DELETE" })).transition);
+            }}
+            onError={onError}
+          />
+        ) : (
+          <span className="muted small">No transition video yet: an administrator uploads it.</span>
+        ))}
     </section>
   );
 }
