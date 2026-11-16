@@ -350,6 +350,14 @@ try {
   await until(() => !existsSync(path.join(dataDir, "Events", eventId)), "the event's files were deleted from the computer", 30_000);
   step("Remove from event in the Presentation tab: the computer deleted the event's files and shows Join an event");
 
+  // ---- assigning it again (add-only editor): it downloads the event again
+  await page.getByTestId("assign-device").click();
+  await page.getByRole("checkbox", { name: deviceName }).check();
+  await page.getByRole("button", { name: "Assign", exact: true }).click();
+  await page.locator(".item-title", { hasText: deviceName }).waitFor();
+  await until(() => receiver!.state.events.some((e) => e.id === eventId && e.ready), "the computer downloaded the event again", 60_000);
+  step("Assign a presentation computer: the computer is back on the event and synced its files");
+
   console.log("UI CHECK PASSED");
 } finally {
   await receiver?.close();

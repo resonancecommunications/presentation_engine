@@ -10,7 +10,7 @@ import { GET as myEvents } from "@/app/api/devices/me/events/route";
 import { PATCH as patchDevice } from "@/app/api/devices/[id]/route";
 import { POST as setStatus } from "@/app/api/events/[id]/status/route";
 import { DELETE as removeFromEvent } from "@/app/api/events/[id]/devices/[deviceId]/route";
-import { PUT as assignDevices } from "@/app/api/events/[id]/devices/route";
+import { POST as addDevices, PUT as assignDevices } from "@/app/api/events/[id]/devices/route";
 import { POST as leave } from "@/app/api/devices/me/leave/route";
 import { GET as relayPoll } from "@/app/api/devices/relay/route";
 import { GET as activity } from "@/app/api/events/[id]/activity/route";
@@ -167,6 +167,31 @@ describe("joining from the desktop app", () => {
     await poll(a.token);
     await call(assignDevices, { method: "PUT", body: { deviceIds: [b.device.id] }, params: { id }, cookie });
     expect((await poll(a.token)).data.messages).toEqual([expect.objectContaining({ kind: "task", task: "sync", eventId: id })]);
+  });
+
+  it("assigns and removes computers even when a revoked one is still on the event", async () => {
+    const id = await event("Gala");
+    const { pin } = await open(id);
+    const a = (await joinWith({ eventId: id, pin, computerName: "Stage MacBook" })).data;
+    const old = (await joinWith({ eventId: id, pin, computerName: "Old laptop" }, "10.0.0.7")).data;
+    await call(patchDevice, { method: "PATCH", body: { revoked: true }, params: { id: old.device.id }, cookie: admin });
+
+    // saving the full list with the revoked computer still on it used to be refused
+    expect((await call(assignDevices, { method: "PUT", body: { deviceIds: [old.device.id] }, params: { id }, cookie })).status).toBe(200);
+    const names = async () => (await call(eventDevices, { params: { id }, cookie })).data.devices.map((d: { name: string }) => d.name);
+    expect(await names()).toEqual(["Old laptop"]);
+
+    // add-only assignment (the workspace's "Assign" button)
+    expect((await call(addDevices, { body: { deviceIds: [a.device.id] }, params: { id }, cookie })).status).toBe(200);
+    expect(await names()).toEqual(["Old laptop", "Stage MacBook"]);
+    expect((await call(addDevices, { body: { deviceIds: [a.device.id] }, params: { id }, cookie })).status).toBe(200); // already on it: no change
+    expect((await call(addDevices, { body: { deviceIds: [old.device.id] }, params: { id }, cookie })).status).toBe(200); // already on it, revoked: fine
+    const another = await event("Another", 4);
+    expect((await call(addDevices, { body: { deviceIds: [old.device.id] }, params: { id: another }, cookie })).status).toBe(422); // a revoked one cannot be added
+
+    // the revoked computer is removed with the card's button
+    await call(removeFromEvent, { method: "DELETE", params: { id, deviceId: old.device.id }, cookie });
+    expect(await names()).toEqual(["Stage MacBook"]);
   });
 
   it("limits tries per address and closes joining after too many wrong PINs", async () => {

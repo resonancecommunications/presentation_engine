@@ -69,7 +69,7 @@ computer stays registered, so joining again keeps its name and history.
 
 **Removed by the platform:** coordinators and administrators can take a
 computer off an event with **Remove from event** on its card in the event's
-**Presentation** tab, or by unticking it under **Change assigned computers**.
+**Presentation** tab (it asks for confirmation).
 The computer finds out within seconds when it is online (or at its next sync).
 It then does the same as leaving: it closes and deletes the event's files and
 shows **Join an event**. Archived events keep their files until you remove

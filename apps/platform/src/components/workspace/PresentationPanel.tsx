@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clapperboard, ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, MonitorX, QrCode, RefreshCw, Settings2, X } from "lucide-react";
+import { Clapperboard, ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, MonitorX, QrCode, RefreshCw, X } from "lucide-react";
 import { TransitionVideo } from "@/components/TransitionVideo";
 import { useMe } from "@/components/AppShell";
 import { confirmDialog } from "@/components/ui";
@@ -35,10 +35,11 @@ export function PresentationPanel({
   const [selected, setSelected] = useState<string[]>([]);
   // Refreshed when the editor opens: a computer may have been registered since the page loaded.
   const [fresh, setFresh] = useState<DeviceRow[] | null>(null);
-  const available = (fresh ?? allDevices).filter((d) => !d.revokedAt);
+  // Computers that could be added: active and not on the event yet (removing one is the card's button).
+  const available = (fresh ?? allDevices).filter((d) => !d.revokedAt && !assigned.some((a) => a.id === d.id));
 
   async function openEditor() {
-    setSelected(assigned.map((d) => d.id));
+    setSelected([]);
     setEditing(true);
     try {
       setFresh((await api<{ devices: DeviceRow[] }>("/api/devices")).devices);
@@ -67,7 +68,7 @@ export function PresentationPanel({
 
   async function save() {
     try {
-      await api(`/api/events/${eventId}/devices`, { method: "PUT", body: { deviceIds: selected } });
+      if (selected.length) await api(`/api/events/${eventId}/devices`, { method: "POST", body: { deviceIds: selected } });
       setEditing(false);
       await onChanged();
     } catch (err) {
@@ -95,8 +96,12 @@ export function PresentationPanel({
       {!readOnly &&
         (editing ? (
           <div className="card stack">
-            <h3>Assign presentation computers</h3>
-            {available.length === 0 && <p className="muted small">No devices registered yet — an administrator can add one under Devices.</p>}
+            <h3>Assign a presentation computer</h3>
+            {available.length === 0 && (
+              <p className="muted small">
+                {assigned.length ? "Every registered computer is already on this event." : "No computers registered yet. Open joining above so a computer can join from the desktop app."}
+              </p>
+            )}
             {available.map((d) => (
               <label key={d.id} className="check-label panel">
                 <input
@@ -108,8 +113,8 @@ export function PresentationPanel({
               </label>
             ))}
             <div className="row">
-              <button className="btn-primary" onClick={save}>
-                Save
+              <button className="btn-primary" onClick={save} disabled={!selected.length}>
+                {selected.length > 1 ? `Assign ${selected.length} computers` : "Assign"}
               </button>
               <button className="btn-ghost" onClick={() => setEditing(false)}>
                 Cancel
@@ -118,9 +123,9 @@ export function PresentationPanel({
           </div>
         ) : (
           <div>
-            <button className={assigned.length ? "" : "btn-primary"} onClick={() => void openEditor()}>
-              {assigned.length ? <Settings2 /> : <MonitorCog />}
-              {assigned.length ? "Change assigned computers" : "Assign a presentation computer"}
+            <button className={assigned.length ? "" : "btn-primary"} onClick={() => void openEditor()} data-testid="assign-device">
+              <MonitorCog />
+              {assigned.length ? "Assign another computer" : "Assign a presentation computer"}
             </button>
           </div>
         ))}

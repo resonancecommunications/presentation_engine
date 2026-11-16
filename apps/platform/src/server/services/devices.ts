@@ -179,18 +179,38 @@ export async function listEventDevices(db: Db, eventId: string) {
 async function setEventDevicesUnnotified(db: Db, user: SessionUser, eventId: string, deviceIds: string[]) {
   assertEditable(await getEvent(db, eventId));
   const unique = [...new Set(deviceIds)];
-  if (unique.length) {
-    const found = await db
-      .select({ id: devices.id })
-      .from(devices)
-      .where(and(inArray(devices.id, unique), isNull(devices.revokedAt)));
-    if (found.length !== unique.length) throw invalidState("Unknown or revoked device");
-  }
+  // Computers already on the event may stay (even revoked ones); only newly added ones must be active.
+  const current = new Set((await db.select({ id: eventDevices.deviceId }).from(eventDevices).where(eq(eventDevices.eventId, eventId))).map((r) => r.id));
+  await assertActiveDevices(db, unique.filter((id) => !current.has(id)));
   await db.transaction(async (tx) => {
     await tx.delete(eventDevices).where(eq(eventDevices.eventId, eventId));
     if (unique.length) await tx.insert(eventDevices).values(unique.map((deviceId) => ({ eventId, deviceId })));
     await logActivity(tx, eventId, user.id, "event.devices_changed", { deviceCount: unique.length });
   });
+  return listEventDevices(db, eventId);
+}
+
+async function assertActiveDevices(db: Db, ids: string[]) {
+  if (!ids.length) return;
+  const found = await db
+    .select({ id: devices.id })
+    .from(devices)
+    .where(and(inArray(devices.id, ids), isNull(devices.revokedAt)));
+  if (found.length !== ids.length) throw invalidState("Unknown or revoked device");
+}
+
+/** Adds presentation computers to the event (removing one is removeDeviceFromEvent, with its own confirmation). */
+export async function addEventDevices(db: Db, user: SessionUser, eventId: string, deviceIds: string[]) {
+  assertEditable(await getEvent(db, eventId));
+  const current = new Set((await db.select({ id: eventDevices.deviceId }).from(eventDevices).where(eq(eventDevices.eventId, eventId))).map((r) => r.id));
+  const unique = [...new Set(deviceIds)].filter((id) => !current.has(id));
+  await assertActiveDevices(db, unique);
+  const added = unique.length ? await db.insert(eventDevices).values(unique.map((deviceId) => ({ eventId, deviceId }))).onConflictDoNothing().returning({ deviceId: eventDevices.deviceId }) : [];
+  if (added.length) {
+    const names = await db.select({ name: devices.name }).from(devices).where(inArray(devices.id, added.map((a) => a.deviceId)));
+    await logActivity(db, eventId, user.id, "device.assigned", { device: names.map((n) => n.name).join(", ") });
+    await notifyReceivers(db, eventId);
+  }
   return listEventDevices(db, eventId);
 }
 

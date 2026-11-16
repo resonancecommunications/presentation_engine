@@ -607,6 +607,7 @@ const ACTION_LABELS: Record<string, string> = {
   "device.joined": "Presentation computer joined",
   "device.left": "Presentation computer left",
   "device.removed": "Presentation computer removed",
+  "device.assigned": "Presentation computer assigned",
   "checklist.added": "Checklist item added",
   "checklist.template_added": "Starter checklist added",
   "checklist.checked": "Checked",
@@ -631,7 +632,7 @@ function describe(a: ActivityRow): string {
   if (a.action === "presentation.browser_paired") return `${label}: ${String(d.device)}`;
   if (a.action === "device.joined") return `${label}: ${String(d.device)}`;
   if (a.action === "device.left") return d.byComputer ? `${label}: ${String(d.device)} (from the desktop app)` : `${label}: ${String(d.device)} (joined “${String(d.joined)}”)`;
-  if (a.action === "device.removed") return `${label}: ${String(d.device)}`;
+  if (a.action === "device.removed" || a.action === "device.assigned") return `${label}: ${String(d.device)}`;
   if (a.action === "presentation.command") return `${label}: ${String(d.command).replace(/_/g, " ").toLowerCase()} on ${String(d.device)}${d.ok ? "" : " (failed)"}`;
   return `${label}${a.action.startsWith("event.status") ? "" : title}${change}${auto}`;
 }
