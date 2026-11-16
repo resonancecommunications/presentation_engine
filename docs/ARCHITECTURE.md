@@ -608,3 +608,25 @@ get a **viewer** account.
   60-second safety stops a stuck video. Screens report `transitioning`, shown
   in live control and on the Live tab.
 
+### ADR-36 Leaving an event, and removing a computer from one
+
+- **Leave (desktop app):** `POST /api/join/leave` on the receiver (operator
+  console only) calls `POST /api/devices/me/leave {eventId}` for the joined
+  event (or, for a computer staff assigned, every assigned event). The
+  computer stays registered, and the token is kept for the next join. Leaving
+  needs the platform; offline, it is refused, and nothing is deleted.
+- **Remove (workspace):** `DELETE /api/events/:id/devices/:deviceId` (staff,
+  like assignment), and unticking in the assignment editor. The platform sends
+  the removed computer a `sync` relay task. Logged as `device.removed` or
+  `device.left`.
+- **Local files (a decision):** every sync now tidies up. A local event that is
+  no longer assigned is closed on screen and its folder is deleted, unless the
+  platform reports it archived (the operator purges those, as before).
+  `GET /api/devices/me/events/:id` answers 403 when the event exists but the
+  computer is not on it (delete), and 404 when there is no such event (kept:
+  nothing is deleted on an answer the platform cannot confirm). This also applies when
+  the computer joins another event: the previous event's files are deleted.
+  This changes ADR-30, where they stayed until purged. When the joined event
+  is gone, `joinedEvent` is cleared in state and config. `assignedEvents` = 0
+  makes the operator console show "Join an event".
+

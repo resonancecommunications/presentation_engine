@@ -167,6 +167,8 @@ export interface ReceiverState {
      * files and unpaired its tablets. Cleared when it joins an event again.
      */
     removed?: { at: string; platformUrl: string | null } | null;
+    /** Events the platform has this computer on, at the last sync (null = not known yet / offline). 0 = shows "Join an event". */
+    assignedEvents?: number | null;
     /** Platform reachable at the last attempt. */
     platformOnline: boolean;
     lastSyncAt: string | null;

@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
@@ -66,6 +66,9 @@ export async function forgetPlatform(dataDir: string, file = defaultConfigPath()
 export async function saveConfig(config: ReceiverConfig, file = defaultConfigPath()): Promise<void> {
   const valid = configSchema.parse(config);
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  await writeFile(file, JSON.stringify(valid, null, 2) + "\n", { mode: 0o600 });
-  await chmod(file, 0o600); // the token is a credential
+  // Atomic: the app rewrites it while running (join, leave), so it is never read half-written.
+  const tmp = `${file}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(valid, null, 2) + "\n", { mode: 0o600 });
+  await chmod(tmp, 0o600); // the token is a credential
+  await rename(tmp, file);
 }

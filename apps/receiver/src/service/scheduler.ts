@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { access, mkdir, statfs } from "node:fs/promises";
 import { PURGEABLE_EVENT_STATUSES, type LocalEventSummary, type ReceiverState, type ReceiverStorage } from "@resonance/shared";
 import { LocalStore, statOrNull } from "../localStore.ts";
-import { isRevoked, type PlatformClient } from "../platformClient.ts";
+import { isRevoked, PlatformError, type PlatformClient } from "../platformClient.ts";
 import { reportVerification, syncEvent, verifyEvent, type VerifyResult } from "../sync.ts";
 import { RECEIVER_VERSION } from "../version.ts";
 
@@ -49,13 +49,21 @@ export class Scheduler {
   private chain: Promise<unknown> = Promise.resolve();
   private nudgeTimer: NodeJS.Timeout | null = null;
   private lastBeat = 0;
+  /** Events the platform had this computer on at the last sync. */
+  assigned: { id: string; title: string }[] = [];
 
   constructor(
     private readonly state: ReceiverState,
     private readonly store: LocalStore,
     private client: PlatformClient | null,
     private readonly changed: () => void,
-    private readonly opts: { syncIntervalMs: number; heartbeatMs: number; controlUrls: () => string[]; paired?: () => ControllerInfo[]; onRevoked?: (client: PlatformClient) => void },
+    private readonly opts: { syncIntervalMs: number; heartbeatMs: number; controlUrls: () => string[]; paired?: () => ControllerInfo[];
+      onRevoked?: (client: PlatformClient) => void;
+      /** Close an event's files on screen before its folder is deleted. */
+      closeEvent?: (eventId: string) => Promise<void>;
+      /** The joined event is no longer assigned (left, or removed by staff): forget it. */
+      onJoinedEventGone?: () => void;
+    },
   ) {}
 
   async start(): Promise<void> {
@@ -91,11 +99,42 @@ export class Scheduler {
     if (!this.client) return Promise.resolve();
     const client = this.client;
     return this.exclusive(async () => {
-      await syncEvent(client, this.store, eventId);
+      try {
+        await syncEvent(client, this.store, eventId);
+      } catch (err) {
+        // No longer on this event (left or removed): a full sync tidies up.
+        if (err instanceof PlatformError && (err.status === 403 || err.status === 404)) {
+          void this.syncAll();
+          return;
+        }
+        throw err;
+      }
       await this.refreshSummaries();
       this.changed();
       void this.heartbeat();
     });
+  }
+
+  /**
+   * Deletes local events this computer is no longer on (it left them or staff
+   * removed it): the platform says so (403), or reports the event without
+   * assigning it. Archived events keep their files (the operator purges them);
+   * anything the platform cannot confirm (offline, unknown event) is kept.
+   */
+  private async removeUnassigned(client: PlatformClient, assigned: Set<string>): Promise<void> {
+    for (const m of await this.store.listEvents()) {
+      if (assigned.has(m.event.id)) continue;
+      let gone = false;
+      try {
+        gone = (await client.getMyEvent(m.event.id)).status !== "archived";
+      } catch (err) {
+        gone = err instanceof PlatformError && err.status === 403;
+      }
+      if (!gone) continue;
+      await this.opts.closeEvent?.(m.event.id).catch(() => {});
+      await this.store.removeEvent(m.event.id);
+      console.log(`[receiver] removed the files of “${m.event.title}”: this computer is no longer on that event`);
+    }
   }
 
   /** Full SHA-256 verification of an event's local files; reported to the platform when online. */
@@ -183,6 +222,15 @@ export class Scheduler {
     try {
       const events = await this.client.listMyEvents();
       this.state.receiver.platformOnline = true;
+      const assigned = new Set(events.map((e) => e.id));
+      this.state.receiver.assignedEvents = events.length;
+      this.assigned = events.map((e) => ({ id: e.id, title: e.title }));
+      await this.removeUnassigned(client, assigned);
+      const joined = this.state.receiver.joinedEvent;
+      if (joined && !assigned.has(joined.id)) {
+        this.state.receiver.joinedEvent = null;
+        this.opts.onJoinedEventGone?.();
+      }
       const errors: string[] = [];
       for (const e of events) {
         try {

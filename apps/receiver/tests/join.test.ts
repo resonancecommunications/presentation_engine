@@ -10,6 +10,15 @@ import { discoverJoinable } from "../src/service/discovery.ts";
 
 const EVENT = { id: "7d0e2a52-1f6e-4c39-9a51-5d3c0f0b8a11", title: "Annual Gala", startsAt: "2026-12-01T09:00:00.000Z", venue: "Hall A" };
 const PIN = "482913";
+const DEVICE_EVENT = { id: EVENT.id, title: EVENT.title, startsAt: EVENT.startsAt, endsAt: "2026-12-01T17:00:00.000Z", status: "ready" };
+const MANIFEST = {
+  manifestVersion: 1,
+  revision: "r1",
+  generatedAt: "2026-11-16T09:00:00.000Z",
+  event: { id: EVENT.id, title: EVENT.title, venue: EVENT.venue, startsAt: EVENT.startsAt, endsAt: DEVICE_EVENT.endsAt, status: "ready" },
+  items: [],
+  files: [],
+};
 
 /** Stand-in for a platform: join endpoints plus the device API a joined receiver calls. */
 class FakePlatform {
@@ -21,6 +30,9 @@ class FakePlatform {
   devices = 0;
   /** "revoked": the device API refuses the token like the platform does; "down": a server error. */
   mode: "ok" | "revoked" | "down" = "ok";
+  /** Whether this computer is on the event (joining assigns it; leaving or staff removal takes it off). */
+  assigned = false;
+  leaves: string[] = [];
 
   async start() {
     this.server = http.createServer((req, res) => void this.handle(req, res));
@@ -46,6 +58,7 @@ class FakePlatform {
         const body = JSON.parse(raw);
         this.joins.push(body);
         if (body.pin !== PIN) return json(401, { error: { code: "wrong_pin", message: "Wrong PIN" } });
+        this.assigned = true;
         // Rejoining with a known token keeps the device (no new token).
         if (body.deviceToken) return json(200, { device: { id: "d1", name: "Stage MacBook" }, token: null, event: EVENT });
         this.devices++;
@@ -53,7 +66,17 @@ class FakePlatform {
       }
       case "/api/devices/me/events":
         this.eventListTokens.push(token);
-        return json(200, { events: [] });
+        return json(200, { events: this.assigned ? [DEVICE_EVENT] : [] });
+      case `/api/devices/me/events/${EVENT.id}`:
+        return this.assigned ? json(200, { event: DEVICE_EVENT }) : json(403, { error: { code: "forbidden", message: "This device is not on the event" } });
+      case `/api/events/${EVENT.id}/manifest`:
+        return this.assigned ? json(200, MANIFEST) : json(403, { error: { code: "forbidden", message: "This device is not assigned to the event" } });
+      case "/api/devices/sync-report":
+        return json(200, { recorded: 0 });
+      case "/api/devices/me/leave":
+        this.leaves.push(JSON.parse(raw).eventId);
+        this.assigned = false;
+        return json(200, { left: true });
       case "/api/devices/heartbeat":
         this.heartbeatTokens.push(token);
         return json(200, { ok: true });
@@ -210,5 +233,54 @@ describe("a computer revoked by an administrator", () => {
     await new Promise((res) => setTimeout(res, 400));
     expect(r.state.receiver).toMatchObject({ platformConfigured: true, platformOnline: false, removed: null });
     expect(existsSync(eventDir())).toBe(true);
+  });
+});
+
+describe("leaving an event", () => {
+  const joinNow = () => local("/api/join", { method: "POST", body: JSON.stringify({ platformUrl: platform.url, eventId: EVENT.id, pin: PIN, computerName: "Stage MacBook" }) });
+  const eventDir = () => path.join(dataDir, "Events", EVENT.id);
+
+  it("the desktop app leaves: the platform takes it off, its files are deleted, it asks to join again", async () => {
+    expect((await joinNow()).status).toBe(200);
+    await until(() => existsSync(path.join(eventDir(), "manifest.json")) && r.state.receiver.assignedEvents === 1);
+
+    expect((await fetch(`${r.localUrl}/api/join/leave`, { method: "POST" })).status).toBe(401); // operator console only
+    const res = await local("/api/join/leave", { method: "POST" });
+    expect(res.status).toBe(200);
+    expect(platform.leaves).toEqual([EVENT.id]);
+    expect(existsSync(eventDir())).toBe(false);
+    expect(r.state.receiver).toMatchObject({ joinedEvent: null, assignedEvents: 0, platformConfigured: true });
+    // still registered: the token is kept for the next join; the joined event is forgotten
+    expect(JSON.parse(readFileSync(configFile, "utf8"))).toMatchObject({ deviceToken: "rdev_joined-token", joinedEvent: null });
+
+    // nothing to leave now
+    expect((await local("/api/join/leave", { method: "POST" })).status).toBe(409);
+  });
+
+  it("staff remove it on the platform: the next sync deletes the files and forgets the event", async () => {
+    expect((await joinNow()).status).toBe(200);
+    await until(() => existsSync(path.join(eventDir(), "manifest.json")));
+    platform.assigned = false; // removed in the workspace
+    await r.scheduler.syncAll();
+    expect(existsSync(eventDir())).toBe(false);
+    expect(r.state.receiver).toMatchObject({ joinedEvent: null, assignedEvents: 0 });
+    const saved = () => {
+      try {
+        return JSON.parse(readFileSync(configFile, "utf8")) as { joinedEvent?: unknown };
+      } catch {
+        return null; // being written
+      }
+    };
+    await until(() => saved()?.joinedEvent === null);
+  });
+
+  it("leaving needs the platform", async () => {
+    expect((await joinNow()).status).toBe(200);
+    await until(() => existsSync(path.join(eventDir(), "manifest.json")));
+    platform.mode = "down";
+    const res = await local("/api/join/leave", { method: "POST" });
+    expect(res.status).toBe(502);
+    expect(existsSync(eventDir())).toBe(true);
+    expect(r.state.receiver.joinedEvent).toMatchObject({ id: EVENT.id });
   });
 });

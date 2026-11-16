@@ -343,6 +343,13 @@ try {
   await page.getByTestId("transition-card").getByText("sting.mp4").waitFor();
   step("default transition uploaded in Branding; the presentation computer downloaded it; the event uses it");
 
+  // ---- staff remove the presentation computer from the event: it deletes the files and asks to join again
+  await page.getByTestId("remove-device").click();
+  await page.locator("dialog.dialog").getByRole("button", { name: "Remove" }).click();
+  await until(() => receiver!.state.receiver.joinedEvent === null && receiver!.state.receiver.assignedEvents === 0, "the computer noticed it was removed", 30_000);
+  await until(() => !existsSync(path.join(dataDir, "Events", eventId)), "the event's files were deleted from the computer", 30_000);
+  step("Remove from event in the Presentation tab: the computer deleted the event's files and shows Join an event");
+
   console.log("UI CHECK PASSED");
 } finally {
   await receiver?.close();

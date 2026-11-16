@@ -9,6 +9,11 @@ import { GET as eventDevices } from "@/app/api/events/[id]/devices/route";
 import { GET as myEvents } from "@/app/api/devices/me/events/route";
 import { PATCH as patchDevice } from "@/app/api/devices/[id]/route";
 import { POST as setStatus } from "@/app/api/events/[id]/status/route";
+import { DELETE as removeFromEvent } from "@/app/api/events/[id]/devices/[deviceId]/route";
+import { PUT as assignDevices } from "@/app/api/events/[id]/devices/route";
+import { POST as leave } from "@/app/api/devices/me/leave/route";
+import { GET as relayPoll } from "@/app/api/devices/relay/route";
+import { GET as activity } from "@/app/api/events/[id]/activity/route";
 import { clearAllRateLimits } from "@/server/auth/rateLimit";
 import { call, createUserAndLogin, setupTestDb } from "./helpers";
 
@@ -131,6 +136,37 @@ describe("joining from the desktop app", () => {
     const again = await joinWith({ eventId: a, pin: now.pin, computerName: "Stage MacBook", deviceToken: first.token });
     expect(again.status).toBe(200);
     expect(again.data.device.id).not.toBe(first.device.id);
+  });
+
+  it("staff remove a computer from the event, or it leaves from the desktop app", async () => {
+    const id = await event("Gala");
+    const { pin } = await open(id);
+    const a = (await joinWith({ eventId: id, pin, computerName: "Stage MacBook" })).data;
+    const b = (await joinWith({ eventId: id, pin, computerName: "Backup PC" }, "10.0.0.6")).data;
+    const poll = (t: string) => call(relayPoll, { headers: bearer(t), url: "http://localhost:3000/api/devices/relay?wait=0" });
+    await poll(a.token); // connected to the relay
+
+    // removed by a coordinator: it is told to sync right away and loses access to the event
+    const res = await call(removeFromEvent, { method: "DELETE", params: { id, deviceId: a.device.id }, cookie });
+    expect(res.data.devices.map((d: { name: string }) => d.name)).toEqual(["Backup PC"]);
+    expect((await poll(a.token)).data.messages).toEqual([expect.objectContaining({ kind: "task", task: "sync", eventId: id })]);
+    expect((await call(myEvents, { headers: bearer(a.token) })).data.events).toEqual([]);
+    expect((await call(manifest, { params: { id }, headers: bearer(a.token) })).status).toBe(403);
+    expect((await call(removeFromEvent, { method: "DELETE", params: { id, deviceId: a.device.id }, cookie })).status).toBe(404);
+
+    // the other leaves from the desktop app; it stays registered and can join again
+    expect((await call(leave, { body: { eventId: id }, headers: bearer(b.token) })).data).toEqual({ left: true });
+    expect((await call(eventDevices, { params: { id }, cookie })).data.devices).toEqual([]);
+    expect((await joinWith({ eventId: id, pin, computerName: "Backup PC", deviceToken: b.token }, "10.0.0.6")).data.device.id).toBe(b.device.id);
+
+    const log = (await call(activity, { params: { id }, cookie })).data.activity.map((x: { action: string; details: Record<string, unknown> }) => [x.action, x.details?.device]);
+    expect(log).toEqual(expect.arrayContaining([["device.removed", "Stage MacBook"], ["device.left", "Backup PC"]]));
+
+    // taking a computer off with the assignment editor also tells it
+    await call(assignDevices, { method: "PUT", body: { deviceIds: [a.device.id, b.device.id] }, params: { id }, cookie });
+    await poll(a.token);
+    await call(assignDevices, { method: "PUT", body: { deviceIds: [b.device.id] }, params: { id }, cookie });
+    expect((await poll(a.token)).data.messages).toEqual([expect.objectContaining({ kind: "task", task: "sync", eventId: id })]);
   });
 
   it("limits tries per address and closes joining after too many wrong PINs", async () => {

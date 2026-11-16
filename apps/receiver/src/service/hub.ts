@@ -175,6 +175,14 @@ export class Hub {
     });
   }
 
+  /** The computer left an event (or was removed): close that event's files wherever they are on screen. */
+  async closeEvent(eventId: string): Promise<void> {
+    const stamp = Date.now();
+    await Promise.all(
+      this.state.screens.filter((s) => s.current?.eventId === eventId).map((s) => this.executeRemote(`left-close-${s.id}-${stamp}`, { type: "CLOSE_FILE", screen: s.id })),
+    );
+  }
+
   /** This computer was revoked: close every file and holding screen on every screen. */
   async clearScreens(): Promise<void> {
     const stamp = Date.now();

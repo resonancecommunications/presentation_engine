@@ -106,6 +106,17 @@ export class PlatformClient {
     return data.events.map((e) => deviceEventSchema.parse(e));
   }
 
+  /** The desktop app leaves an event (the computer stays registered). */
+  async leaveEvent(eventId: string): Promise<void> {
+    const res = await fetch(this.url("api/devices/me/leave"), {
+      method: "POST",
+      headers: this.headers({ "content-type": "application/json" }),
+      body: JSON.stringify({ eventId }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) await this.fail(res, "Could not leave the event");
+  }
+
   async heartbeat(hb: Heartbeat): Promise<void> {
     const res = await fetch(this.url("api/devices/heartbeat"), {
       method: "POST",

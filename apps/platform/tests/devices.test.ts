@@ -171,7 +171,7 @@ describe("event assignment", () => {
       const r = await call(myEvent, { params: { id: eventId }, headers: h });
       return r.status === 200 ? r.data.event.status : r.status;
     };
-    expect(await status()).toBe(404); // never assigned
+    expect(await status()).toBe(403); // never assigned: "not on this event"
 
     await assign([device.id]);
     expect(await status()).toBe("draft");
@@ -180,7 +180,8 @@ describe("event assignment", () => {
     await assign([]); // unassigned, but it still holds files from the event
     expect(await status()).toBe("draft");
     const other = await register("Other PC");
-    expect((await call(myEvent, { params: { id: eventId }, headers: bearer(other.token) })).status).toBe(404);
+    expect((await call(myEvent, { params: { id: eventId }, headers: bearer(other.token) })).status).toBe(403);
+    expect((await call(myEvent, { params: { id: "00000000-0000-4000-8000-000000000099" }, headers: bearer(other.token) })).status).toBe(404); // no such event
   });
 
   it("rejects revoked or unknown devices in assignments", async () => {

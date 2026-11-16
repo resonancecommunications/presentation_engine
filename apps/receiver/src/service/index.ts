@@ -112,6 +112,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
       discover: (typed) => discoverJoinable({ builtIn: opts.defaultPlatformUrl ?? DEFAULT_PLATFORM_URL, current: state.receiver.platformUrl, typed, browse: opts.browsePlatforms }),
       join: (req) => joinFromApp(req),
       computerName,
+      leave: () => leaveFromApp(),
     },
   });
   await new Promise<void>((resolve, reject) => {
@@ -133,6 +134,8 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     controlUrls,
     paired: () => pairing.list(),
     onRevoked: (c) => void handleRevoked(c),
+    closeEvent: (eventId) => hub.closeEvent(eventId),
+    onJoinedEventGone: () => void saveJoinedEvent(null),
   });
   await scheduler.start();
   hub.onStateChange = () => scheduler.nudgeHeartbeat();
@@ -164,7 +167,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     const c = new PlatformClient(p.url, p.token);
     current = { url: p.url, token: p.token };
     activeClient = c;
-    Object.assign(state.receiver, { platformConfigured: true, platformUrl: p.url, deviceName: p.deviceName, joinedEvent: p.joinedEvent, removed: null, platformOnline: false, syncError: null });
+    Object.assign(state.receiver, { platformConfigured: true, platformUrl: p.url, deviceName: p.deviceName, joinedEvent: p.joinedEvent, removed: null, assignedEvents: null, platformOnline: false, syncError: null });
     hub.changed();
     relay = makeRelay(c);
     if (relayEnabled) relay?.start();
@@ -188,6 +191,32 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
     return result;
   }
 
+  /** Keeps the saved joined event in step (the token stays). */
+  async function saveJoinedEvent(joinedEvent: { id: string; title: string } | null) {
+    if (!opts.configFile || !current) return;
+    await saveConfig({ platformUrl: current.url, deviceToken: current.token, dataDir: opts.dataDir, joinedEvent }, opts.configFile).catch((err) =>
+      console.error("[receiver] could not save the receiver config:", (err as Error).message),
+    );
+  }
+
+  /**
+   * Desktop app: leave the joined event. The platform takes the computer off
+   * the event; the sync that follows closes its files on screen and deletes
+   * them, and the operator console shows "Join an event". The computer stays
+   * registered, so joining another event keeps its device.
+   */
+  async function leaveFromApp() {
+    const joined = state.receiver.joinedEvent;
+    // Joined from the app, or assigned by staff on the platform.
+    const targets = joined ? [joined] : scheduler.assigned;
+    if (!activeClient || !targets.length) throw Object.assign(new Error("This computer is not in an event"), { status: 409 });
+    for (const e of targets) await activeClient.leaveEvent(e.id);
+    state.receiver.joinedEvent = null;
+    hub.changed();
+    await saveJoinedEvent(null);
+    await scheduler.syncAll();
+  }
+
   /**
    * An administrator revoked this computer (the platform refused its token).
    * It disconnects, closes what is on screen, deletes every event's files,
@@ -205,6 +234,7 @@ export async function startReceiver(opts: ReceiverOptions): Promise<ReceiverHand
       platformUrl: null,
       deviceName: null,
       joinedEvent: null,
+      assignedEvents: null,
       platformOnline: false,
       syncError: null,
       removed: { at: new Date().toISOString(), platformUrl },

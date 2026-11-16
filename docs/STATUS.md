@@ -101,6 +101,8 @@ _Last updated: 2026-11-14 (session 6)_
       program with live timing, contacts and updates only; every staff route refuses viewers
 - [x] Updates feed per event (everyone posts, staff mark important → banner), unread badge,
       Web Push notifications per device and per event
+- [x] Leave an event from the desktop app; staff remove a computer from an event (Presentation tab);
+      the computer deletes that event's files and goes back to "Join an event"
 - [x] Transition video between program items: default (Admin → Branding), event's own, or off;
       synced to presentation computers, played when the item changes on a screen
 

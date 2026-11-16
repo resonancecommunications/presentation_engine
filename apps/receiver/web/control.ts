@@ -25,6 +25,7 @@ import {
   Film,
   Globe,
   LogIn,
+  LogOut,
   Radar,
   Wifi,
   Image as ImageIcon,
@@ -406,7 +407,9 @@ const join = {
   /** The join view is redrawn only when its own state changes (keeps typing and focus). */
   dirty: true,
 };
-const joinViewActive = () => operator && !!state && (!state.receiver.platformConfigured || join.open);
+/** The operator console shows "Join an event" when not connected, when asked, and when the platform has this computer on no event. */
+const joinViewActive = () =>
+  operator && !!state && (!state.receiver.platformConfigured || join.open || (state.receiver.assignedEvents === 0 && !state.receiver.joinedEvent));
 function joinChanged() {
   join.dirty = true;
   render();
@@ -437,7 +440,7 @@ async function submitJoin(e: Event) {
   const c = join.chosen;
   if (!c || join.busy) return;
   const current = state?.receiver.joinedEvent;
-  if (current && current.id !== c.event.id && !confirm(`Leave “${current.title}” and join “${c.event.title}”? Files already on this computer stay until you remove them.`)) return;
+  if (current && current.id !== c.event.id && !confirm(`Leave “${current.title}” and join “${c.event.title}”? The files of “${current.title}” are deleted from this computer.`)) return;
   join.busy = true;
   join.error = null;
   joinChanged();
@@ -577,11 +580,41 @@ function joinView() {
 }
 
 /** System → This computer: the joined event and platform; join another event. */
+/** Desktop app: leave the event (the platform confirms; the event's files are then deleted). */
+async function leaveEvent() {
+  const r = state?.receiver;
+  const name = r?.joinedEvent?.title ?? "this event";
+  if (!confirm(`Leave “${name}”? This computer stops presenting it and its files are deleted from this computer. You can join an event again with its PIN.`)) return;
+  try {
+    const res = await fetch("/api/join/leave", { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+    selectedEvent = null;
+    store(EVENT_KEY, null);
+    manifest = null;
+    Object.assign(join, { open: false, chosen: null, pin: "", searched: false });
+    toast(`Left “${name}”. Its files were removed from this computer.`, true);
+    joinChanged();
+  } catch (err) {
+    toast((err as Error).message);
+  }
+}
+
 function joinCard(s: ReceiverState) {
   const r = s.receiver;
+  const inEvent = !!r.joinedEvent || (r.assignedEvents ?? 0) > 0;
   return card(
     { "data-testid": "join-card" },
-    cardHead(Monitor, "This computer", h("button", { class: "btn-sm", onclick: () => ((join.open = true), (join.searched = false), (join.chosen = null), joinChanged()) }, ic(LogIn), r.platformConfigured ? "Join another event" : "Join an event")),
+    cardHead(
+      Monitor,
+      "This computer",
+      h(
+        "div",
+        { class: "row" },
+        r.platformConfigured && inEvent ? h("button", { class: "btn-sm btn-ghost", onclick: () => void leaveEvent(), "data-testid": "leave-event" }, ic(LogOut), "Leave event") : null,
+        h("button", { class: "btn-sm", onclick: () => ((join.open = true), (join.searched = false), (join.chosen = null), joinChanged()) }, ic(LogIn), r.platformConfigured ? "Join another event" : "Join an event"),
+      ),
+    ),
     r.joinedEvent ? h("strong", {}, r.joinedEvent.title) : h("strong", {}, r.platformConfigured ? "Connected to the platform" : "Not in an event"),
     h(
       "span",

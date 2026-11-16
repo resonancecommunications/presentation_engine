@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clapperboard, ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, QrCode, RefreshCw, Settings2, X } from "lucide-react";
+import { Clapperboard, ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, MonitorX, QrCode, RefreshCw, Settings2, X } from "lucide-react";
 import { TransitionVideo } from "@/components/TransitionVideo";
 import { useMe } from "@/components/AppShell";
 import { confirmDialog } from "@/components/ui";
@@ -47,6 +47,24 @@ export function PresentationPanel({
     }
   }
 
+  async function remove(d: EventDeviceRow) {
+    if (
+      !(await confirmDialog({
+        title: `Remove “${d.name}” from this event?`,
+        message: "It stops presenting this event, deletes the event's files from the computer and goes back to “Join an event”. You can assign it again later.",
+        confirmLabel: "Remove",
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      await api(`/api/events/${eventId}/devices/${d.id}`, { method: "DELETE" });
+      await onChanged();
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }
+
   async function save() {
     try {
       await api(`/api/events/${eventId}/devices`, { method: "PUT", body: { deviceIds: selected } });
@@ -71,7 +89,7 @@ export function PresentationPanel({
       )}
 
       {assigned.map((d) => (
-        <DeviceCard key={d.id} device={d} eventId={eventId} files={files} />
+        <DeviceCard key={d.id} device={d} eventId={eventId} files={files} onRemove={readOnly ? undefined : () => void remove(d)} />
       ))}
 
       {!readOnly &&
@@ -110,7 +128,7 @@ export function PresentationPanel({
   );
 }
 
-function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eventId: string; files: FileRow[] }) {
+function DeviceCard({ device: d, eventId, files, onRemove }: { device: EventDeviceRow; eventId: string; files: FileRow[]; onRemove?: () => void }) {
   const s = d.lastStatus;
   const ev = s?.events?.find((e) => e.id === eventId);
   const syncedHere = files.filter((f) => f.sync.some((x) => x.deviceId === d.id && x.isCurrent && x.status === "synced")).length;
@@ -128,6 +146,13 @@ function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eve
             <span className="item-title">{d.name}</span>
             <span className={`badge ${d.online ? "badge-ok" : "s-pending"}`}>{d.online ? "Online" : "Offline"}</span>
             {d.revokedAt && <span className="badge s-skipped">Revoked</span>}
+            <span className="grow" />
+            {onRemove && (
+              <button className="btn-sm btn-ghost" onClick={onRemove} data-testid="remove-device">
+                <MonitorX />
+                Remove from event
+              </button>
+            )}
           </div>
           <span className="muted small">
             {d.lastSeenAt ? `Last seen ${fmtDateTime(d.lastSeenAt)}` : "Never connected"}

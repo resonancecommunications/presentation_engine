@@ -149,7 +149,12 @@ export async function getDeviceEvent(db: Db, deviceId: string, eventId: string):
                      where ${eventFiles.eventId} = ${events.id} and ${deviceFileStatus.deviceId} = ${deviceId}))`,
       ),
     );
-  if (!row) throw notFound("Event");
+  if (!row) {
+    // Tells the computer "you are not on this event" (it deletes its copy) apart from "no such event".
+    const [exists] = await db.select({ id: events.id }).from(events).where(eq(events.id, eventId));
+    if (exists) throw forbidden("This device is not on the event");
+    throw notFound("Event");
+  }
   return { ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() };
 }
 
@@ -243,7 +248,37 @@ export async function recordSyncReport(db: Db, device: DeviceInfo, report: SyncR
 
 /** setEventDevices, then tell the event's presentation computers to sync. */
 export async function setEventDevices(db: Db, user: SessionUser, eventId: string, deviceIds: string[]) {
+  const before = (await listEventDevices(db, eventId)).map((d) => d.id);
   const result = await setEventDevicesUnnotified(db, user, eventId, deviceIds);
   await notifyReceivers(db, eventId);
+  // Computers taken off the event sync now: they delete its files and go back to "Join an event".
+  for (const id of before.filter((d) => !deviceIds.includes(d))) nudge(id, eventId);
   return result;
+}
+
+const nudge = (deviceId: string, eventId: string) => {
+  try {
+    getRelay().sendTask(deviceId, "sync", eventId);
+  } catch {
+    /* not connected: it notices at its next sync */
+  }
+};
+
+/**
+ * Takes one presentation computer off the event: staff remove it from the
+ * workspace (by = user), or the computer leaves from the desktop app
+ * (by = null). The computer deletes the event's files at its next sync,
+ * which is prompted right away when it is online.
+ */
+export async function removeDeviceFromEvent(db: Db, by: SessionUser | null, eventId: string, deviceId: string) {
+  assertEditable(await getEvent(db, eventId));
+  const [d] = await db.select({ name: devices.name }).from(devices).where(eq(devices.id, deviceId));
+  const gone = await db
+    .delete(eventDevices)
+    .where(and(eq(eventDevices.eventId, eventId), eq(eventDevices.deviceId, deviceId)))
+    .returning({ deviceId: eventDevices.deviceId });
+  if (!gone.length) throw notFound("Presentation computer on this event");
+  await logActivity(db, eventId, by?.id ?? null, by ? "device.removed" : "device.left", { device: d?.name ?? "", ...(by ? {} : { byComputer: true }) });
+  if (by) nudge(deviceId, eventId);
+  return listEventDevices(db, eventId);
 }

@@ -148,6 +148,12 @@ export class LocalStore {
     await rm(this.eventDir(eventId), { recursive: true, force: true });
   }
 
+  /** Deletes one event's folder (the computer left it or was removed from it). Not remembered as purged. */
+  async removeEvent(eventId: string): Promise<void> {
+    await rm(this.eventDir(eventId), { recursive: true, force: true });
+    await this.unmarkPurged(eventId);
+  }
+
   /** Deletes every event stored on this computer (it was revoked). Nothing is remembered as purged. */
   async removeAllEvents(): Promise<void> {
     await rm(path.join(this.dataDir, "Events"), { recursive: true, force: true });

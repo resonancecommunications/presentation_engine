@@ -28,6 +28,7 @@ import type { JoinResult } from "@resonance/shared";
  *   POST /api/sync           sync all assigned events now ("Sync now"), controller token
  *   GET  /api/join/discover  events open for joining (local network + built-in platform), operator console only
  *   POST /api/join           join an event with its PIN and connect, operator console only
+ *   POST /api/join/leave     leave the joined event (deletes its files), operator console only
  *   GET  /files/:event/:file verified local file, this computer only (the viewer)
  *   GET  /transition/:event  the event's transition video between items, this computer only
  *   GET  /web/:event/:file/… extracted ZIP web package, this computer only
@@ -73,6 +74,8 @@ export function createReceiverServer(opts: {
     discover: (typed: string | null) => Promise<DiscoveredPlatform[]>;
     join: (req: { platformUrl: string; eventId: string; pin: string; computerName: string }) => Promise<JoinResult>;
     computerName: () => string;
+    /** Leave the joined event (the platform must confirm; files are then deleted). */
+    leave: () => Promise<void>;
   };
 }): Server {
   const { hub, store, pairing, webDir } = opts;
@@ -185,6 +188,17 @@ export function createReceiverServer(opts: {
               const status = (err as { status?: number }).status;
               return json(res, status && status >= 400 && status < 500 ? status : 502, {
                 error: status ? (err as Error).message : "The platform could not be reached. Check the network and try again.",
+              });
+            }
+          }
+          if (req.method === "POST" && p === "/api/join/leave") {
+            try {
+              await join.leave();
+              return json(res, 200, { left: true });
+            } catch (err) {
+              const status = (err as { status?: number }).status;
+              return json(res, status && status >= 400 && status < 500 ? status : 502, {
+                error: status ? (err as Error).message : "The platform could not be reached: leaving an event needs a connection.",
               });
             }
           }
