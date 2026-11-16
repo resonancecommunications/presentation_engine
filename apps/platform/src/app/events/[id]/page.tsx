@@ -56,6 +56,7 @@ import { confirmDialog } from "@/components/ui";
 import { useMe, useSetSubnav, useSetTopbar } from "@/components/AppShell";
 import { PeoplePanel } from "@/components/workspace/PeoplePanel";
 import { DevicesPanel } from "@/components/workspace/DevicesPanel";
+import { ReadinessPanel } from "@/components/workspace/ReadinessPanel";
 import { ImportantBanner, UpdatesPanel, useEventUpdates } from "@/components/workspace/Updates";
 import type { ViewerWorkspace } from "@/lib/types";
 
@@ -70,22 +71,23 @@ const TICK_MS = 15_000;
  * activity). Presentation, Devices, People and Updates are opened from the
  * sidebar (EventNav in AppShell). The view lives in the URL (?tab=…).
  */
-type Tab = "live" | "files" | "devices" | "people" | "updates" | "status" | "checklist" | "report" | "details" | "activity";
-const TABS: Tab[] = ["live", "files", "devices", "people", "updates", "status", "checklist", "report", "details", "activity"];
-const PRE_TABS: Tab[] = ["checklist", "files", "details"];
+type Tab = "live" | "program" | "files" | "devices" | "people" | "updates" | "status" | "checklist" | "report" | "details" | "activity";
+const TABS: Tab[] = ["live", "program", "files", "devices", "people", "updates", "status", "checklist", "report", "details", "activity"];
+const PRE_TABS: Tab[] = ["details", "program", "checklist", "files"];
 const POST_TABS: Tab[] = ["report", "activity"];
 type Phase = "pre" | "live" | "post" | "side";
 const LIVE_TABS: Tab[] = ["live"];
 const phaseOf = (t: Tab): Phase => (LIVE_TABS.includes(t) ? "live" : PRE_TABS.includes(t) ? "pre" : POST_TABS.includes(t) ? "post" : "side");
 /** Default view: Live when the event is about to run or running, Post-event once it is over, Pre-event before. */
 const defaultTabFor = (status: EventStatus): Tab =>
-  status === "ready" || status === "live" ? "live" : status === "completed" || status === "archived" ? "report" : "checklist";
+  status === "ready" || status === "live" ? "live" : status === "completed" || status === "archived" ? "report" : "details";
 const PHASE_LABELS: Record<Phase, string> = { pre: "Pre-event", live: "Live", post: "Post-event", side: "Event" };
 const TAB_LABELS: Record<Tab, string> = {
   live: "Event",
+  program: "Program schedule",
   checklist: "Checklist",
   files: "Files",
-  details: "Details",
+  details: "Event details",
   report: "Report",
   activity: "Activity",
   devices: "Devices",
@@ -93,9 +95,8 @@ const TAB_LABELS: Record<Tab, string> = {
   updates: "Updates",
   status: "Status",
 };
-/** Older links (?tab=program, ?tab=presentation) open the Live page (Event), which now holds both. */
-const normalizeTab = (t: string | null): Tab | null =>
-  t === "program" || t === "presentation" ? "live" : t && (TABS as string[]).includes(t) ? (t as Tab) : null;
+/** Older links (?tab=presentation) open the Live page (Event), which now holds the readiness check. */
+const normalizeTab = (t: string | null): Tab | null => (t === "presentation" ? "live" : t && (TABS as string[]).includes(t) ? (t as Tab) : null);
 
 /** ?tab=updates (links from notifications). */
 function tabFromUrl<T extends string>(allowed: readonly T[]): T | null {
@@ -330,6 +331,8 @@ function StaffWorkspace({ id }: { id: string }) {
       {feed.banner && activeTab !== "updates" && <ImportantBanner update={feed.banner} onOpen={() => setTab("updates")} onDismiss={() => feed.dismiss(feed.banner!.id)} />}
       {activeTab === "live" && <ReportPrompt ws={ws} dismissed={dismissedPrompt} onOpen={() => setTab("report")} onDismiss={setDismissedPrompt} />}
 
+      {activeTab === "live" &&
+        (offline ? null : <ReadinessPanel eventId={event.id} onError={setError} />)}
       {activeTab === "live" && <LiveSummary ws={ws} timeline={timeline} />}
       {activeTab === "live" && (
         <LivePanel
@@ -356,8 +359,22 @@ function StaffWorkspace({ id }: { id: string }) {
               defaultStart={toLocalInput(event.startsAt)}
               onChanged={load}
               onError={setError}
+              canAdd={false}
             />
           }
+        />
+      )}
+      {activeTab === "program" && (
+        <ProgramList
+          eventId={event.id}
+          items={items}
+          files={ws.files}
+          timeline={timeline}
+          readOnly={readOnly}
+          offline={offline}
+          defaultStart={toLocalInput(event.startsAt)}
+          onChanged={load}
+          onError={setError}
         />
       )}
       {activeTab === "files" && (
@@ -795,11 +812,12 @@ function EventSideNav({
 
       <div className="phase-stack">
         <div className="nav-group">
-          {phaseLink("pre", "checklist", <ClipboardList />)}
+          {phaseLink("pre", "details", <ClipboardList />)}
           <div className="phase-items">
+            {item("details", <Settings2 />)}
+            {item("program", <ListOrdered />)}
             {item("checklist", <CheckSquare />)}
             {item("files", <Files />)}
-            {item("details", <Settings2 />)}
           </div>
         </div>
         <div className="nav-group">

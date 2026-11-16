@@ -13,7 +13,6 @@ import {
   Clock,
   Eye,
   EyeOff,
-  ListChecks,
   Monitor,
   Pause,
   Play,
@@ -27,14 +26,12 @@ import {
   Undo2,
   X,
   ExternalLink,
-  Circle,
 } from "lucide-react";
 import { applyTimer, FILE_CATEGORY_LABELS, formatTimer, TIMER_CORNERS, timerRemainingMs, type Command, type FileCategory, type TimerCorner, type TimelineSummary, type TimerState } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDelta, fmtTime } from "@/lib/format";
 import { presentCommand } from "@/lib/presenter";
 import type { ChecklistRow, EventDeviceRow, EventRow, FileRow, ItemRow } from "@/lib/types";
-import { ReadinessPanel } from "./ReadinessPanel";
 import { syncEngine } from "@/lib/offline/sync";
 import { RemarksEditor } from "@/components/RemarksEditor";
 import { FileIcon } from "@/components/fileIcons";
@@ -202,8 +199,6 @@ export function LivePanel({
     );
   };
 
-  const doneCount = checklist.filter((c) => c.done).length;
-  const nextChecks = checklist.filter((c) => !c.done).slice(0, 3);
 
   const notReady = event.status === "draft" || event.status === "in_preparation";
 
@@ -415,40 +410,6 @@ export function LivePanel({
             <StageTimer timer={timer} screen={scr ? { id: scr.id, label: scr.label } : null} screens={screens} disabled={busy !== null} send={(key, command) => send(key, command)} />
           )}
 
-          {!offline && <ReadinessPanel eventId={event.id} onError={onError} />}
-
-          <div className="card stack">
-            <div className="card-head">
-              <h3>
-                <ListChecks className="card-title-icon" /> Checklist
-              </h3>
-              <button className="btn-sm btn-ghost" onClick={() => onNavigate("checklist")}>
-                Open
-                <ChevronRight />
-              </button>
-            </div>
-            {checklist.length ? (
-              <>
-                <div className="spread small">
-                  <span className="text-2">
-                    {doneCount} of {checklist.length} done
-                  </span>
-                  <span className="muted">{Math.round((doneCount / checklist.length) * 100)}%</span>
-                </div>
-                <div className="progress ok">
-                  <div style={{ width: `${(doneCount / checklist.length) * 100}%` }} />
-                </div>
-                {nextChecks.map((c) => (
-                  <div key={c.id} className="check-preview">
-                    <Circle />
-                    {c.title}
-                  </div>
-                ))}
-              </>
-            ) : (
-              <span className="muted small">No checklist yet.</span>
-            )}
-          </div>
         </div>
       </div>
       </div>

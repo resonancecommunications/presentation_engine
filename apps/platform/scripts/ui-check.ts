@@ -37,7 +37,7 @@ async function until<T>(fn: () => T | Promise<T>, what: string, timeoutMs = 30_0
 
 /** Opens a view of the event from its side nav (phases and their pages, then the event's other views). */
 async function openView(p: Page, name: string) {
-  const label = name === "Program" ? "Live" : name === "Presentation" ? "Event" : name;
+  const label = name === "Program" ? "Program schedule" : name === "Presentation" ? "Live" : name;
   return p.getByTestId("event-nav").getByRole("link", { name: new RegExp(`^${label}`) }).first().click();
 }
 

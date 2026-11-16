@@ -28,9 +28,11 @@ interface Props {
   defaultStart: string;
   onChanged: () => Promise<void>;
   onError: (msg: string) => void;
+  /** Show the "Add program item" card (the Program schedule page; not the live page). */
+  canAdd?: boolean;
 }
 
-export function ProgramList({ eventId, items, files, timeline, readOnly, offline, defaultStart, onChanged, onError }: Props) {
+export function ProgramList({ eventId, items, files, timeline, readOnly, offline, defaultStart, onChanged, onError, canAdd = true }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const byId = new Map(timeline.items.map((t) => [t.id, t]));
 
@@ -97,7 +99,7 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, offline
           onError={onError}
         />
       ))}
-      {!readOnly && !offline && <AddItemForm eventId={eventId} defaultStart={nextDefaultStart} onAdded={onChanged} />}
+      {canAdd && !readOnly && !offline && <AddItemForm eventId={eventId} defaultStart={nextDefaultStart} onAdded={onChanged} />}
     </div>
   );
 }
