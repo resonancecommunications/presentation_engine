@@ -244,7 +244,6 @@
 
 .now-card { position: relative; overflow: hidden; }
 .now-card.running { border-color: color-mix(in srgb, var(--live) 35%, var(--border)); }
-.now-card.running::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--live); }
 .now-card h2 { font-size: var(--text-xl); }
 .timing { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: var(--text-sm); color: var(--muted); }
 .timing span { display: inline-flex; align-items: center; gap: 5px; }
@@ -293,12 +292,7 @@
 /* ------------------------------------------------------------ program */
 .program { display: flex; flex-direction: column; gap: 10px; }
 .item { position: relative; overflow: hidden; padding: 16px 18px; }
-.item::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: transparent; }
 .item.st-in_progress { border-color: color-mix(in srgb, var(--live) 35%, var(--border)); }
-.item.st-in_progress::before { background: var(--live); }
-.item.st-completed::before { background: var(--ok); }
-.item.st-delayed::before { background: var(--warn); }
-.item.is-next::before { background: var(--info); }
 .item.st-skipped { opacity: 0.6; }
 .item-head { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 16px; align-items: start; }
 @media (max-width: 640px) { .item-head { grid-template-columns: 60px minmax(0, 1fr); } .item-head .item-actions { grid-column: 1 / -1; justify-content: flex-start; } }
