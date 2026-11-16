@@ -1,8 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, CirclePause, ListOrdered, Pencil, Play, Plus, RotateCcw, SkipForward, StickyNote, Trash2, X, AlertCircle } from "lucide-react";
-import { confirmDialog } from "@/components/ui";
+import { useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, CirclePause, Globe, ListOrdered, Paperclip, Pencil, Play, Plus, SkipForward, StickyNote, Trash2, Upload, X, AlertCircle } from "lucide-react";
+import { ACCEPTED_EXTENSIONS } from "@resonance/shared";
+import { confirmDialog, Menu } from "@/components/ui";
+import { TopbarActions } from "@/components/AppShell";
+import { uploadFile } from "@/lib/upload";
+import { AddLinkDialog } from "./AddLinkDialog";
 import { FileIcon } from "@/components/fileIcons";
 import {
   ITEM_STATUS_LABELS,
@@ -71,8 +75,24 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, offline
     ? toLocalInput(new Date(lastItem.plannedStart).getTime() + lastItem.durationMinutes * 60_000)
     : defaultStart;
 
+  const editable = canAdd && !readOnly && !offline;
   return (
     <div className="program">
+      {editable && (
+        <TopbarActions>
+          <button
+            className="btn-primary"
+            onClick={() => {
+              const input = document.getElementById("add-item-title") as HTMLInputElement | null;
+              input?.scrollIntoView({ behavior: "smooth", block: "center" });
+              input?.focus({ preventScroll: true });
+            }}
+          >
+            <Plus />
+            Add item
+          </button>
+        </TopbarActions>
+      )}
       {items.length === 0 && (
         <div className="card empty">
           <ListOrdered />
@@ -97,6 +117,7 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, offline
           onStatus={(s) => setStatus(item, s)}
           onSaved={onChanged}
           onError={onError}
+          manageFiles={editable}
         />
       ))}
       {canAdd && !readOnly && !offline && <AddItemForm eventId={eventId} defaultStart={nextDefaultStart} onAdded={onChanged} />}
@@ -119,7 +140,9 @@ function ItemCard({
   onStatus,
   onSaved,
   onError,
+  manageFiles,
 }: {
+  manageFiles: boolean;
   eventId: string;
   item: ItemRow;
   files: FileRow[];
@@ -136,6 +159,36 @@ function ItemCard({
   onError: (msg: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [filesBusy, setFilesBusy] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const uploadRef = useRef<HTMLInputElement>(null);
+
+  /** The item's files, in presentation order. */
+  async function setFiles(fileIds: string[]) {
+    setFilesBusy(true);
+    try {
+      await api(`/api/events/${eventId}/items/${item.id}/files`, { method: "PUT", body: { fileIds } });
+      await onSaved();
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setFilesBusy(false);
+    }
+  }
+
+  /** Uploads a file to the event and adds it to this item. */
+  async function uploadAndAdd(file: File) {
+    setFilesBusy(true);
+    try {
+      const { file: uploaded } = await uploadFile<{ file: FileRow }>(`/api/events/${eventId}/files`, file).promise;
+      await api(`/api/events/${eventId}/items/${item.id}/files`, { method: "PUT", body: { fileIds: [...item.fileIds, uploaded.id] } });
+      await onSaved();
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setFilesBusy(false);
+    }
+  }
   const s = item.status;
 
   const actions: { label: string; to: ItemStatus; cls: string; icon: React.ReactNode }[] = [];
@@ -143,8 +196,6 @@ function ItemCard({
   if (s === "in_progress") actions.push({ label: "Complete", to: "completed", cls: "btn-ok", icon: <Check /> });
   if (s === "pending") actions.push({ label: "Delay", to: "delayed", cls: "btn-warn", icon: <CirclePause /> });
   if (s === "pending" || s === "delayed" || s === "in_progress") actions.push({ label: "Skip", to: "skipped", cls: "btn-ghost", icon: <SkipForward /> });
-  if (s === "completed") actions.push({ label: "Reopen", to: "in_progress", cls: "btn-ghost", icon: <RotateCcw /> });
-  if (s !== "pending" && s !== "delayed") actions.push({ label: "Reset", to: "pending", cls: "btn-ghost", icon: <RotateCcw /> });
 
   return (
     <div className={`card item st-${s} ${isNext ? "is-next" : ""}`}>
@@ -160,17 +211,57 @@ function ItemCard({
             {isNext && <span className="badge s-ready">Next</span>}
           </div>
           <TimingLine item={item} t={t} />
-          {item.fileIds.length > 0 && (
-            <div className="row" style={{ gap: 6 }}>
+          {(item.fileIds.length > 0 || manageFiles) && (
+            <div className="row item-files" style={{ gap: 6 }}>
               {item.fileIds.map((fid) => {
                 const f = files.find((x) => x.id === fid);
                 return f ? (
                   <span key={fid} className="chip" title={`${FILE_CATEGORY_LABELS[f.category]} · v${f.currentVersion}`}>
                     <FileIcon category={f.category} />
                     {f.displayName}
+                    {manageFiles && (
+                      <button type="button" className="chip-remove" aria-label={`Remove ${f.displayName} from ${item.title}`} disabled={filesBusy} onClick={() => void setFiles(item.fileIds.filter((x) => x !== fid))}>
+                        <X />
+                      </button>
+                    )}
                   </span>
                 ) : null;
               })}
+              {manageFiles && (
+                <>
+                  <Menu
+                    label={`Add a file to ${item.title}`}
+                    triggerClass="btn-sm btn-ghost add-file-btn"
+                    trigger={
+                      <>
+                        <Paperclip />
+                        {filesBusy ? "Adding…" : "Add file"}
+                        <ChevronDown />
+                      </>
+                    }
+                    items={[
+                      ...files
+                        .filter((f) => !item.fileIds.includes(f.id))
+                        .map((f) => ({ label: f.displayName, icon: <FileIcon category={f.category} />, onSelect: () => void setFiles([...item.fileIds, f.id]) })),
+                      { label: "Add web link…", icon: <Globe />, separated: files.some((f) => !item.fileIds.includes(f.id)), onSelect: () => setLinkOpen(true) },
+                      { label: "Upload a file…", icon: <Upload />, onSelect: () => uploadRef.current?.click() },
+                    ]}
+                  />
+                  <input
+                    ref={uploadRef}
+                    type="file"
+                    hidden
+                    accept={ACCEPTED_EXTENSIONS.join(",")}
+                    aria-label={`Upload a file for ${item.title}`}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void uploadAndAdd(file);
+                    }}
+                  />
+                  <AddLinkDialog eventId={eventId} open={linkOpen} onClose={() => setLinkOpen(false)} onAdded={(f) => setFiles([...item.fileIds, f.id])} />
+                </>
+              )}
             </div>
           )}
           {item.description && <div className="small text-2">{item.description}</div>}
@@ -386,7 +477,7 @@ function ItemEditor({
         </label>
         <div className="stack" style={{ gap: 6 }}>
           <span className="small strong text-2">Files for this item, in presentation order</span>
-          {files.length === 0 && <span className="muted small">No files uploaded yet — use the Files tab.</span>}
+          {assigned.length === 0 && <span className="muted small">No files yet: use Add file on the item.</span>}
           {assigned.map((id, i) => {
             const f = files.find((x) => x.id === id);
             if (!f) return null;
@@ -409,24 +500,7 @@ function ItemEditor({
               </div>
             );
           })}
-          {files.some((f) => !assigned.includes(f.id)) && (
-            <select
-              value=""
-              onChange={(e) => {
-                if (e.target.value) toggleFile(e.target.value);
-              }}
-              aria-label="Add a file"
-            >
-              <option value="">Add a file…</option>
-              {files
-                .filter((f) => !assigned.includes(f.id))
-                .map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.displayName} ({FILE_CATEGORY_LABELS[f.category]})
-                  </option>
-                ))}
-            </select>
-          )}
+
         </div>
         <div className="spread">
           <button className="btn-primary">{busy ? "Saving…" : "Save item"}</button>
@@ -481,7 +555,7 @@ function AddItemForm({ eventId, defaultStart, onAdded }: { eventId: string; defa
       <fieldset disabled={busy} className="add-row">
         <label className="grow" style={{ minWidth: 200 }}>
           Title
-          <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Opening remarks" />
+          <input id="add-item-title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Opening remarks" />
         </label>
         <label style={{ width: 230 }}>
           Planned start

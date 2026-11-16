@@ -89,16 +89,15 @@ try {
   await shot(page, "1-files");
   step("uploaded .pptx and PDF through the Files tab");
 
-  // ---- assign files to items via the item editor
+  // ---- add files to items with each item's Add file menu
   await openView(page, "Program");
   for (const [item, file] of [["Opening", "Opening deck.pptx"], ["Keynote", "Agenda.pdf"]] as const) {
     const card = page.locator(".card.item", { has: page.locator(".item-title", { hasText: item }) });
-    await card.getByRole("button", { name: "Edit" }).click();
-    await card.getByLabel("Add a file").selectOption({ label: `${file} (${file.endsWith(".pdf") ? "Document" : "Presentation"})` });
-    await card.getByRole("button", { name: "Save item" }).click();
+    await card.getByRole("button", { name: /Add file/ }).click();
+    await card.getByRole("menuitem", { name: file }).click();
     await card.locator(".chip", { hasText: file }).waitFor();
   }
-  step("assigned files to program items");
+  step("added files to program items from their Add file menu");
 
   // ---- the administrator opens joining; the presentation computer joins from the desktop app with the PIN
   const deviceName = `UI check receiver ${Date.now().toString(36)}`;
@@ -148,15 +147,12 @@ try {
   await tabletPage.fill('input[inputmode="numeric"]', receiver.pairing.pin);
   await tabletPage.click('button[type="submit"]');
   await tabletPage.getByRole("button", { name: "Agenda.pdf" }).waitFor();
-  await openView(page, "Files");
-  const addedAt = Date.now();
-  await page.locator('input[type="file"][multiple]').setInputFiles([{ name: "Late addition.pdf", mimeType: "application/pdf", buffer: makePdf(1) }]);
-  await page.locator(".item-title", { hasText: "Late addition.pdf" }).waitFor();
+  // uploaded straight from the item's Add file menu (Upload a file…)
   await openView(page, "Program");
+  const addedAt = Date.now();
   const keynote = page.locator(".card.item", { has: page.locator(".item-title", { hasText: "Keynote" }) });
-  await keynote.getByRole("button", { name: "Edit" }).click();
-  await keynote.getByLabel("Add a file").selectOption({ label: "Late addition.pdf (Document)" });
-  await keynote.getByRole("button", { name: "Save item" }).click();
+  await keynote.getByLabel("Upload a file for Keynote").setInputFiles([{ name: "Late addition.pdf", mimeType: "application/pdf", buffer: makePdf(1) }]);
+  await keynote.locator(".chip", { hasText: "Late addition.pdf" }).waitFor();
   await until(() => receiver!.state.events.some((e) => e.id === eventId && e.syncedFiles === 3), "new file on the presentation computer", 20_000);
   // Under the Keynote item on the tablet (not just in "Other event files"): the assignment propagated too.
   await tabletPage
@@ -395,6 +391,19 @@ try {
   await page.getByTestId("event-device").filter({ hasText: deviceName }).waitFor();
   await until(() => receiver!.state.events.some((e) => e.id === eventId && e.ready), "the computer downloaded the event again", 60_000);
   step("Assign a presentation computer: the computer is back on the event and synced its files");
+
+  // ---- a web link added from a program item (not on Files)
+  await openView(page, "Program");
+  const opening = page.locator(".card.item", { has: page.locator(".item-title", { hasText: "Opening" }) });
+  await opening.getByRole("button", { name: /Add file/ }).click();
+  await opening.getByRole("menuitem", { name: "Add web link…" }).click();
+  const linkDialog = page.locator("dialog[open]");
+  await linkDialog.getByLabel("Title").fill("Live poll");
+  await linkDialog.getByLabel("Address").fill("https://example.org/poll");
+  await linkDialog.getByRole("button", { name: "Add link" }).click();
+  await opening.locator(".chip", { hasText: "Live poll" }).waitFor();
+  if (await page.getByRole("button", { name: "Add web link" }).count()) throw new Error("Files should not offer Add web link");
+  step("web link added from a program item's Add file menu");
 
   console.log("UI CHECK PASSED");
 } finally {

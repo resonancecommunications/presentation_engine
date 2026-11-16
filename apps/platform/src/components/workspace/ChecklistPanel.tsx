@@ -1,5 +1,6 @@
 "use client";
 
+import { TopbarActions } from "@/components/AppShell";
 import { useEffect, useState } from "react";
 import { ListChecks, Plus, X } from "lucide-react";
 import { confirmDialog } from "@/components/ui";
@@ -77,14 +78,12 @@ export function ChecklistPanel({
           <span className="muted">No checklist yet. Start from the standard list or add your own items.</span>
         )}
         {!readOnly && !offline && (
-          <button
-            className="btn-sm"
-            disabled={busy !== null}
-            onClick={() => run("defaults", () => api(`/api/events/${eventId}/checklist/defaults`, { method: "POST" }))}
-          >
-            <Plus />
-            Add starter checklist
-          </button>
+          <TopbarActions>
+            <button className="btn-primary" disabled={busy !== null} onClick={() => run("defaults", () => api(`/api/events/${eventId}/checklist/defaults`, { method: "POST" }))}>
+              <Plus />
+              Add starter checklist
+            </button>
+          </TopbarActions>
         )}
       </div>
 

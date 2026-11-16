@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Mail, Pencil, Phone, Plus, QrCode, RefreshCw, Trash2, UsersRound, X } from "lucide-react";
 import { CONTACT_ROLE_SUGGESTIONS } from "@resonance/shared";
-import { useMe } from "@/components/AppShell";
+import { TopbarActions, useMe } from "@/components/AppShell";
 import { confirmDialog } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import type { ContactRow, ViewerRow } from "@/lib/types";
@@ -55,11 +55,13 @@ export function PeoplePanel({
       <section className="stack">
         <div className="row">
           <h3 className="grow">Contacts</h3>
-          {canEdit && editing === null && (
-            <button className="btn-primary" onClick={() => setEditing("new")}>
-              <Plus />
-              Add contact
-            </button>
+          {canEdit && (
+            <TopbarActions>
+              <button className="btn-primary" onClick={() => setEditing("new")} disabled={editing !== null}>
+                <Plus />
+                Add contact
+              </button>
+            </TopbarActions>
           )}
         </div>
         {editing === "new" && <ContactForm eventId={eventId} onDone={async () => (setEditing(null), await onChanged())} onCancel={() => setEditing(null)} onError={onError} />}

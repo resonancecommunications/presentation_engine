@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useId } from "react";
+import { TopbarActions } from "@/components/AppShell";
 import { AlertCircle } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { fromLocalInput, toLocalInput } from "@/lib/format";
@@ -46,12 +47,16 @@ export function EventForm({
   submitLabel,
   onSubmit,
   disabled,
+  submitInTitleBar,
 }: {
   initial: EventFormValues;
   submitLabel: string;
   onSubmit: (values: EventFormValues) => Promise<void>;
   disabled?: boolean;
+  /** Put the submit button in the page's title bar (the event's Event details page). */
+  submitInTitleBar?: boolean;
 }) {
+  const formId = useId();
   const [v, setV] = useState(initial);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +91,14 @@ export function EventForm({
   }
 
   return (
-    <form className="stack" onSubmit={submit}>
+    <form className="stack" onSubmit={submit} id={formId}>
+      {submitInTitleBar && !disabled && (
+        <TopbarActions>
+          <button className="btn-primary" type="submit" form={formId} disabled={busy}>
+            {busy ? "Saving…" : submitLabel}
+          </button>
+        </TopbarActions>
+      )}
       {error && (
         <div className="error">
           <AlertCircle />
@@ -134,9 +146,11 @@ export function EventForm({
           <span className="hint">Notes for the team running the event.</span>
           <textarea maxLength={10000} value={v.remarks} onChange={set("remarks")} />
         </label>
-        <div className="row" style={{ paddingTop: 4 }}>
-          <button className="btn-primary">{busy ? "Saving…" : submitLabel}</button>
-        </div>
+        {!submitInTitleBar && (
+          <div className="row" style={{ paddingTop: 4 }}>
+            <button className="btn-primary">{busy ? "Saving…" : submitLabel}</button>
+          </div>
+        )}
       </fieldset>
     </form>
   );

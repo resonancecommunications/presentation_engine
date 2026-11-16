@@ -1,5 +1,6 @@
 "use client";
 
+import { TopbarActions } from "@/components/AppShell";
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, Monitor, MonitorCog, MonitorX, Smartphone, Tablet, Unlink, UserMinus, UsersRound } from "lucide-react";
 import { confirmDialog } from "@/components/ui";
@@ -93,10 +94,12 @@ function PresentationComputers({ eventId, assigned, allDevices, files, admin, re
       <div className="row">
         <h3 className="grow">Presentation computers</h3>
         {admin && !readOnly && !editing && (
-          <button className={assigned.length ? "btn-sm" : "btn-primary"} onClick={() => void openEditor()} data-testid="assign-device">
+          <TopbarActions>
+          <button className="btn-primary" onClick={() => void openEditor()} data-testid="assign-device">
             <MonitorCog />
-            {assigned.length ? "Assign another computer" : "Assign a presentation computer"}
+            Assign computer
           </button>
+          </TopbarActions>
         )}
       </div>
       {editing && (

@@ -1,11 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { AlertCircle, Download, FilePlus2, Files as FilesIcon, Globe, History, Link2, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, Download, FilePlus2, Files as FilesIcon, Globe, History, Link2, Pencil, Trash2, Upload, X } from "lucide-react";
 import { confirmDialog, Menu, promptDialog } from "@/components/ui";
 import { FileIcon } from "@/components/fileIcons";
 import { ACCEPTED_EXTENSIONS, FILE_CATEGORIES, FILE_CATEGORY_LABELS, LINK_MIME, type FileCategory } from "@resonance/shared";
 import { TransitionCard } from "./PresentationPanel";
+import { TopbarActions } from "@/components/AppShell";
 import { api, errorMessage } from "@/lib/api";
 import { uploadFile } from "@/lib/upload";
 import { fmtBytes, fmtDateTime } from "@/lib/format";
@@ -64,50 +65,55 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
 
   const itemTitle = new Map(items.map((i) => [i.id, i.title]));
 
+  // Files dropped anywhere on the page upload; the transition card takes its own video.
+  const dropProps = readOnly
+    ? {}
+    : {
+        onDragOver: (e: React.DragEvent) => {
+          if (!e.dataTransfer.types.includes("Files") || (e.target as HTMLElement).closest(".transition-drop")) return;
+          e.preventDefault();
+          setDragging(true);
+        },
+        onDragLeave: (e: React.DragEvent) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
+        },
+        onDrop: (e: React.DragEvent) => {
+          if ((e.target as HTMLElement).closest(".transition-drop")) return;
+          e.preventDefault();
+          setDragging(false);
+          uploadMany(e.dataTransfer.files);
+        },
+      };
+
   return (
-    <div className="stack-lg">
-      <TransitionCard eventId={eventId} readOnly={readOnly} onError={onError} />
+    <div className={`stack-lg files-page ${dragging ? "dragging" : ""}`} {...dropProps} data-testid="files-page">
       {!readOnly && (
-        <div
-          className={`dropzone ${dragging ? "dragging" : ""}`}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            uploadMany(e.dataTransfer.files);
-          }}
-        >
-          <span className="dz-icon">
+        <TopbarActions>
+          <button className="btn-primary" onClick={() => inputRef.current?.click()} data-testid="upload-files">
             <Upload />
-          </span>
-          <div className="grow">
-            <div className="strong">Drop files here to upload</div>
-            <div className="muted small">Presentations, videos, images, audio, PDF and HTML/ZIP web content.</div>
-          </div>
-          <div className="row">
-            <AddLinkButton eventId={eventId} onAdded={onChanged} />
-            <button className="btn-primary" onClick={() => inputRef.current?.click()}>
-              <Plus />
-              Choose files
-            </button>
-          </div>
+            Upload files
+          </button>
           <input
             ref={inputRef}
             type="file"
             multiple
             accept={ACCEPT}
             hidden
+            aria-label="Files to upload"
             onChange={(e) => {
               uploadMany(e.target.files);
               e.target.value = "";
             }}
           />
+        </TopbarActions>
+      )}
+      {dragging && (
+        <div className="drop-hint" role="status">
+          <Upload />
+          Drop to upload: presentations, videos, images, audio, PDF and HTML/ZIP web content
         </div>
       )}
+      <TransitionCard eventId={eventId} readOnly={readOnly} onError={onError} />
 
       {jobs.length > 0 && (
         <div className="card stack">
@@ -141,7 +147,7 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
         <div className="card empty">
           <FilesIcon />
           <strong>No files yet</strong>
-          <span>Upload the presentations, videos and documents for this event.</span>
+          <span>Upload the presentations, videos and documents for this event with Upload files, or drop them here. Web links are added on the program items.</span>
         </div>
       )}
 
@@ -350,81 +356,3 @@ function FileCard({
 }
 
 /** Adds a web link (shown live in the presentation window; needs internet at the venue). */
-function AddLinkButton({ eventId, onAdded }: { eventId: string; onAdded: () => Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [url, setUrl] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const ref = useRef<HTMLDialogElement>(null);
-
-  const show = () => {
-    setOpen(true);
-    setError(null);
-    ref.current?.showModal();
-  };
-  const close = () => {
-    ref.current?.close();
-    setOpen(false);
-  };
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api(`/api/events/${eventId}/links`, { body: { title, url } });
-      setTitle("");
-      setUrl("");
-      close();
-      await onAdded();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <>
-      <button onClick={show}>
-        <Link2 />
-        Add web link
-      </button>
-      <dialog ref={ref} className="dialog" onClose={() => setOpen(false)}>
-        {open && (
-          <form onSubmit={submit}>
-            <div className="dialog-body">
-              <h3>Add a web link</h3>
-              <p className="muted small">Shown live in the presentation window. Needs internet at the venue during the event.</p>
-              {error && (
-                <div className="error">
-                  <AlertCircle />
-                  <span>{error}</span>
-                </div>
-              )}
-              <fieldset disabled={busy} className="stack">
-                <label>
-                  Title
-                  <input autoFocus required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Live poll" />
-                </label>
-                <label>
-                  Address
-                  <input required type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
-                </label>
-              </fieldset>
-            </div>
-            <div className="dialog-actions">
-              <button type="button" className="btn-ghost" onClick={close}>
-                Cancel
-              </button>
-              <button className="btn-primary" disabled={busy}>
-                Add link
-              </button>
-            </div>
-          </form>
-        )}
-      </dialog>
-    </>
-  );
-}

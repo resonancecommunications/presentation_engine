@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { CalendarDays, LogOut, Menu as MenuIcon, MonitorSmartphone, Users } from "lucide-react";
 import { USER_ROLE_LABELS } from "@resonance/shared";
 import { api, ApiError } from "@/lib/api";
@@ -26,12 +27,22 @@ export const useSetSubnav = () => useContext(SubnavContext);
 const TopbarContext = createContext<(node: React.ReactNode) => void>(() => {});
 export const useSetTopbar = () => useContext(TopbarContext);
 
+/** Where a page's main actions go, on the right of its title bar. */
+const TopbarActionsContext = createContext<HTMLElement | null>(null);
+
+/** Renders a page's main actions (e.g. Upload files) in the title bar, when the page has one. */
+export function TopbarActions({ children }: { children: React.ReactNode }) {
+  const el = useContext(TopbarActionsContext);
+  return el ? createPortal(children, el) : null;
+}
+
 /** Authenticated page frame: loads the current user (redirects to /login on 401). */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [navOpen, setNavOpen] = useState(false);
   const [subnav, setSubnav] = useState<React.ReactNode>(null);
   const [topbar, setTopbar] = useState<React.ReactNode>(null);
+  const [actionsEl, setActionsEl] = useState<HTMLElement | null>(null);
   const pathname = usePathname();
 
   useEffect(() => {
@@ -91,6 +102,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <MeContext.Provider value={me}>
       <SubnavContext.Provider value={setSubnav}>
       <TopbarContext.Provider value={setTopbar}>
+      <TopbarActionsContext.Provider value={actionsEl}>
       <div className={`app ${navOpen ? "nav-open" : ""} ${subnav ? "with-subnav" : ""}`}>
         <header className="mobile-bar">
           <button className="btn-ghost btn-icon" aria-label="Open navigation" onClick={() => setNavOpen(true)}>
@@ -135,13 +147,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="main">
           {topbar && (
             <header className="topbar">
-              <div className="topbar-inner">{topbar}</div>
+              <div className="topbar-inner">
+                <div className="topbar-title">{topbar}</div>
+                <div className="topbar-actions" ref={setActionsEl} />
+              </div>
             </header>
           )}
           <div className="container">{children}</div>
         </main>
       </div>
       <DialogHost />
+      </TopbarActionsContext.Provider>
       </TopbarContext.Provider>
       </SubnavContext.Provider>
     </MeContext.Provider>

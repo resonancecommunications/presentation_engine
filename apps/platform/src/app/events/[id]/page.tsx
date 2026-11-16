@@ -618,6 +618,7 @@ function DetailsTab({
           <EventForm
             initial={initial}
             submitLabel="Save changes"
+            submitInTitleBar
             disabled={readOnly}
             onSubmit={async (v) => {
               await api(`/api/events/${event.id}`, { method: "PATCH", body: { ...toPayload(v), version: event.version } });

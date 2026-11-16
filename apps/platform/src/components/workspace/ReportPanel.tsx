@@ -1,5 +1,6 @@
 "use client";
 
+import { TopbarActions } from "@/components/AppShell";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, FileDown, ImagePlus, NotebookPen, Trash2, WifiOff } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
@@ -57,16 +58,13 @@ export function ReportPanel({
   const final = event.status === "completed" || event.status === "archived";
   return (
     <div className="stack-lg">
-      <div className="spread">
-        <div className="stack-sm">
-          <h2>Event report</h2>
-          <p className="muted small">Timings come from the program. Add notes and photos for each day and for the whole event.</p>
-        </div>
+      <TopbarActions>
         <a className="btn btn-primary" href={`/events/${event.id}/report/print?print=1`} target="_blank" rel="noreferrer">
           <FileDown />
           Download PDF
         </a>
-      </div>
+      </TopbarActions>
+      <p className="muted small" style={{ margin: 0 }}>Timings come from the program. Add notes and photos for each day and for the whole event.</p>
 
       {final && (
         <div className="alert alert-ok">

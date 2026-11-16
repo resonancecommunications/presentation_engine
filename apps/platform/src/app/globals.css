@@ -97,7 +97,22 @@
 .status-flow li.current .dot { background: var(--teal); }
 /* Page title bar: across the top of the content, sticking while the page scrolls */
 .topbar { position: sticky; top: 0; z-index: 15; background: var(--surface); border-bottom: 1px solid var(--border); }
-.topbar-inner { max-width: 1240px; margin: 0 auto; padding: 16px 32px; }
+.topbar-inner { max-width: 1240px; margin: 0 auto; padding: 16px 32px; display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
+.topbar-title { flex: 1 1 auto; min-width: 0; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topbar-actions:empty { display: none; }
+/* Files: the whole page takes dropped files */
+.files-page { position: relative; border-radius: var(--r-lg); }
+.files-page.dragging { outline: 2px dashed var(--accent); outline-offset: 8px; }
+.drop-hint { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: var(--r); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; font-size: var(--text-sm); }
+.drop-hint svg.lucide { width: 18px; height: 18px; }
+/* Program items: their files, removable, and Add file */
+.chip .chip-remove { display: inline-grid; place-items: center; width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0 -4px 0 2px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
+.chip .chip-remove:hover { background: var(--surface-2); color: var(--text); }
+.chip .chip-remove svg.lucide { width: 12px; height: 12px; }
+.add-file-btn { min-height: 30px; padding: 3px 10px; border: 1px dashed var(--border-strong); border-radius: 999px; font-size: var(--text-xs); font-weight: 600; color: var(--text-2); }
+.add-file-btn svg.lucide { width: 14px; height: 14px; }
+.item-files .menu-wrap { position: relative; }
 .view-head { display: flex; flex-direction: column; gap: 2px; }
 .view-head .eyebrow { color: var(--muted); }
 .view-head h1 { font-size: var(--text-2xl); }

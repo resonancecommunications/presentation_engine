@@ -48,7 +48,18 @@ export interface MenuItem {
   separated?: boolean;
 }
 
-export function Menu({ items, label = "More actions" }: { items: (MenuItem | false | null | undefined)[]; label?: string }) {
+export function Menu({
+  items,
+  label = "More actions",
+  trigger,
+  triggerClass = "btn-ghost btn-sm btn-icon",
+}: {
+  items: (MenuItem | false | null | undefined)[];
+  label?: string;
+  /** Button content (default: the ••• icon). */
+  trigger?: React.ReactNode;
+  triggerClass?: string;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -66,8 +77,8 @@ export function Menu({ items, label = "More actions" }: { items: (MenuItem | fal
   const list = items.filter((i): i is MenuItem => !!i);
   return (
     <div className="menu-wrap" ref={ref}>
-      <button type="button" className="btn-ghost btn-sm btn-icon" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <MoreHorizontal />
+      <button type="button" className={triggerClass} aria-label={trigger ? undefined : label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {trigger ?? <MoreHorizontal />}
       </button>
       {open && (
         <div className="menu" role="menu">
