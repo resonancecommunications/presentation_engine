@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clapperboard, ExternalLink, KeyRound, LogIn, Monitor, QrCode, RefreshCw, X } from "lucide-react";
+import { ExternalLink, KeyRound, LogIn, Monitor, QrCode, RefreshCw, X } from "lucide-react";
 import { TransitionVideo } from "@/components/TransitionVideo";
 import { useMe } from "@/components/AppShell";
 import { confirmDialog } from "@/components/ui";
@@ -295,9 +295,7 @@ export function TransitionCard({ eventId, readOnly, onError }: { eventId: string
       <label className="toggle-head">
         <input type="checkbox" className="big-radio" checked={on} disabled={readOnly || busy} onChange={() => void toggle()} aria-describedby={`transition-desc-${eventId}`} />
         <span className="stack-sm" style={{ gap: 2, minWidth: 0 }}>
-          <span className="toggle-title">
-            <Clapperboard className="card-title-icon" /> Transition between items
-          </span>
+          <span className="toggle-title">Transition between items</span>
           <span className="muted small" id={`transition-desc-${eventId}`}>
             Plays full screen on the presentation computer when the program moves to another item, while the next file opens underneath.
           </span>
