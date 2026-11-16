@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Hub } from "./hub.ts";
 import type { LocalStore } from "../localStore.ts";
 import { AttemptLimiter, type PairingStore } from "./pairing.ts";
-import { resolveLocalFile, sendFile } from "./localFiles.ts";
+import { resolveLocalFile, resolveTransition, sendFile } from "./localFiles.ts";
 import { isLoopback } from "./net.ts";
 import { contentTypeFor, injectHelper } from "./webPackages.ts";
 import type { VerifyResult } from "../sync.ts";
@@ -29,6 +29,7 @@ import type { JoinResult } from "@resonance/shared";
  *   GET  /api/join/discover  events open for joining (local network + built-in platform), operator console only
  *   POST /api/join           join an event with its PIN and connect, operator console only
  *   GET  /files/:event/:file verified local file, this computer only (the viewer)
+ *   GET  /transition/:event  the event's transition video between items, this computer only
  *   GET  /web/:event/:file/… extracted ZIP web package, this computer only
  *   WS   /ws                 control channel
  */
@@ -242,6 +243,13 @@ export function createReceiverServer(opts: {
         } catch (err) {
           return res.writeHead(404, { "content-type": "text/plain" }).end((err as Error).message);
         }
+      }
+      const tm = /^\/transition\/([^/]+)$/.exec(p);
+      if ((req.method === "GET" || req.method === "HEAD") && tm && UUID.test(tm[1]!)) {
+        if (!isLoopback(req.socket.remoteAddress)) return res.writeHead(403).end();
+        const t = await resolveTransition(store, tm[1]!);
+        if (!t) return res.writeHead(404).end();
+        return sendFile(req, res, t.path, t.mimeType);
       }
       const wm = /^\/web\/([^/]+)\/([^/]+)\/(.+)$/.exec(p);
       if ((req.method === "GET" || req.method === "HEAD") && wm && UUID.test(wm[1]!) && UUID.test(wm[2]!)) {

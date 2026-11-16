@@ -57,7 +57,7 @@ function reportStatus() {
   if (statusTimer !== null) return;
   statusTimer = window.setTimeout(() => {
     statusTimer = null;
-    send({ type: "status", current: contentStatus(), needsInteraction });
+    send({ type: "status", current: contentStatus(), needsInteraction, transitioning: transitionDone !== null });
   }, 100);
 }
 
@@ -109,6 +109,51 @@ function setTimer(t: TimerState) {
   }
 }
 
+// ------------------------------------------------------------------ transition video
+
+const transitionEl = document.getElementById("transition") as HTMLVideoElement;
+/** Set while the transition between program items plays; called when it ends (or is cut short). */
+let transitionDone: (() => void) | null = null;
+let transitionSafety: number | null = null;
+
+function endTransition() {
+  if (!transitionDone) return;
+  const done = transitionDone;
+  transitionDone = null;
+  if (transitionSafety !== null) clearTimeout(transitionSafety);
+  transitionSafety = null;
+  transitionEl.pause();
+  transitionEl.classList.add("hidden");
+  transitionEl.removeAttribute("src");
+  transitionEl.load();
+  reportStatus();
+  done();
+}
+
+/**
+ * Plays the transition video above everything on the stage. Resolves when it
+ * ends, fails, or is cut short by the next command. With sound when allowed,
+ * muted otherwise (it never waits for a click).
+ */
+function playTransition(t: { url: string; mimeType: string }): Promise<void> {
+  endTransition();
+  return new Promise((resolve) => {
+    transitionDone = resolve;
+    transitionEl.muted = false;
+    transitionEl.src = t.url;
+    transitionEl.classList.remove("hidden");
+    transitionEl.onended = endTransition;
+    transitionEl.onerror = endTransition;
+    // Never stuck on the transition (a broken file, a very long video).
+    transitionSafety = window.setTimeout(endTransition, 60_000);
+    transitionEl.play().catch(() => {
+      transitionEl.muted = true;
+      transitionEl.play().catch(endTransition);
+    });
+    reportStatus();
+  });
+}
+
 function closeContent() {
   renderer?.close();
   renderer = null;
@@ -119,20 +164,30 @@ function closeContent() {
 
 async function execute(msg: Extract<ServerMessage, { type: "execute" }>) {
   const cmd: Command = msg.command;
+  // Any command cuts a playing transition short (the operator moved on).
+  endTransition();
   switch (cmd.type) {
     case "OPEN_FILE": {
       closeContent();
       if (msg.event) $("idle-title").textContent = msg.event.title;
       const file = msg.file!;
+      // Another program item: the transition plays above while the file opens underneath;
+      // the file starts (when asked to) once the transition has finished.
+      const transition = msg.transition ? playTransition(msg.transition) : null;
       const r = await createRenderer(file);
       current = { file };
       renderer = r;
       showIdle(false);
+      if (transition && cmd.autoplay) {
+        void transition.then(() => {
+          if (renderer === r) void r.command({ type: "PLAY" }).catch(() => {});
+        });
+      }
       try {
         await r.open(file, {
           stage,
           playlist: msg.playlist ?? [],
-          autoplay: cmd.autoplay ?? false,
+          autoplay: transition ? false : (cmd.autoplay ?? false),
           onChange: reportStatus,
           onNeedsInteraction: () => {
             needsInteraction = true;

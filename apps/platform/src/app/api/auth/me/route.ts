@@ -1,3 +1,3 @@
 import { route } from "@/server/http";
 
-export const GET = route("user", async ({ user }) => ({ user }));
+export const GET = route("member", async ({ user }) => ({ user }));

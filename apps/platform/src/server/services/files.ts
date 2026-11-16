@@ -25,6 +25,7 @@ import { logActivity } from "./activity";
 import { assertEditable, getEvent } from "./events";
 import { listItems } from "./programItems";
 import { notifyReceivers } from "./notify";
+import { effectiveTransition } from "./transitions";
 
 const storageKey = (eventId: string, fileId: string, version: number) => `events/${eventId}/${fileId}/v${version}`;
 
@@ -318,6 +319,8 @@ export async function buildManifest(db: Db, eventId: string): Promise<EventManif
   const links = await itemFileMap(db, eventId);
   const files = await listFiles(db, eventId);
   const required = new Set([...links.values()].flat());
+  const t = await effectiveTransition(db, eventId);
+  const transition = t ? { id: t.id, mimeType: t.mimeType, sizeBytes: t.sizeBytes, sha256: t.sha256, downloadUrl: `/api/transitions/${t.id}/content` } : null;
 
   const body = {
     event: {
@@ -354,12 +357,14 @@ export async function buildManifest(db: Db, eventId: string): Promise<EventManif
     event: { ...body.event, status: undefined },
     items: body.items.map((i) => ({ ...i, status: undefined })),
     files: body.files,
+    transition,
   });
   return {
     manifestVersion: MANIFEST_VERSION,
     revision: createHash("sha256").update(revisionSource).digest("hex").slice(0, 32),
     generatedAt: new Date().toISOString(),
     ...body,
+    transition,
   };
 }
 

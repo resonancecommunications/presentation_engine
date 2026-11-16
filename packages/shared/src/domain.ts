@@ -3,8 +3,21 @@
  * (later) the presentation receiver. Keep this file dependency-free.
  */
 
-export const USER_ROLES = ["admin", "coordinator"] as const;
+/**
+ * admin and coordinator are staff (every event). A viewer sees only the events
+ * they joined (by the administrator's QR code), read-only, and can post updates.
+ */
+export const USER_ROLES = ["admin", "coordinator", "viewer"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
+export const USER_ROLE_LABELS: Record<UserRole, string> = { admin: "Administrator", coordinator: "Coordinator", viewer: "Viewer" };
+export const isStaff = (role: UserRole) => role === "admin" || role === "coordinator";
+
+/** Suggested contact roles (free text). */
+export const CONTACT_ROLE_SUGGESTIONS = ["Event manager", "Stage manager", "AV technician", "Client", "Speaker", "Venue contact", "Security", "Catering"] as const;
+
+/** How an event uses the transition video between program items. */
+export const TRANSITION_MODES = ["default", "custom", "off"] as const;
+export type TransitionMode = (typeof TRANSITION_MODES)[number];
 
 export const EVENT_STATUSES = [
   "draft",

@@ -25,6 +25,8 @@ import {
   WifiOff,
   Archive,
   X,
+  Megaphone,
+  UsersRound,
 } from "lucide-react";
 import {
   computeTimeline,
@@ -50,13 +52,25 @@ import { buildReport } from "@/lib/report";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
 import { RemarksEditor } from "@/components/RemarksEditor";
 import { confirmDialog } from "@/components/ui";
+import { useMe } from "@/components/AppShell";
+import { PeoplePanel } from "@/components/workspace/PeoplePanel";
+import { ImportantBanner, UpdatesPanel, useEventUpdates } from "@/components/workspace/Updates";
+import type { ViewerWorkspace } from "@/lib/types";
 
 /** Server refresh interval (keeps multiple devices consistent until live push exists). */
 const POLL_MS = 10_000;
 /** Local clock tick for delay calculations. */
 const TICK_MS = 15_000;
 
-type Tab = "live" | "program" | "files" | "presentation" | "checklist" | "report" | "details" | "activity";
+type Tab = "live" | "program" | "files" | "presentation" | "people" | "updates" | "checklist" | "report" | "details" | "activity";
+const TABS: Tab[] = ["live", "program", "files", "presentation", "people", "updates", "checklist", "report", "details", "activity"];
+
+/** ?tab=updates (links from notifications). */
+function tabFromUrl<T extends string>(allowed: readonly T[]): T | null {
+  if (typeof window === "undefined") return null;
+  const t = new URLSearchParams(window.location.search).get("tab");
+  return t && (allowed as readonly string[]).includes(t) ? (t as T) : null;
+}
 
 /** The transition that moves the event forward gets the primary button. */
 const FORWARD = ["draft>in_preparation", "in_preparation>ready", "ready>live", "live>completed", "completed>archived"];
@@ -73,14 +87,19 @@ const TRANSITION_LABELS: Partial<Record<`${EventStatus}>${EventStatus}`, string>
   "archived>completed": "Restore",
 };
 
-export default function WorkspacePage({ params }: { params: Promise<{ id: string }> }) {
+export default function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const me = useMe();
+  return me?.role === "viewer" ? <ViewerEvent id={id} /> : <StaffWorkspace id={id} />;
+}
+
+function StaffWorkspace({ id }: { id: string }) {
   const [base, setBase] = useState<Workspace | null>(null);
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sync = useSyncState();
   const pendingOps = usePendingOps(id);
-  const [tab, setTab] = useState<Tab | null>(null);
+  const [tab, setTab] = useState<Tab | null>(() => tabFromUrl(TABS));
   const [now, setNow] = useState(() => Date.now());
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const clockOffset = useRef(0);
@@ -139,6 +158,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
   }, [sync.revision, load]);
 
   const ws = useMemo(() => (base ? projectOps(base, pendingOps).workspace : null), [base, pendingOps]);
+  const feed = useEventUpdates(id, tab === "updates");
   const offline = snapshotAt !== null || !sync.online;
   const notices = sync.notices.filter((n) => n.eventId === id);
 
@@ -182,11 +202,13 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
   // Default: the live dashboard when the event is about to run or running.
   const activeTab: Tab = tab ?? (event.status === "ready" || event.status === "live" ? "live" : "program");
 
-  const tabs: { id: Tab; label: string; icon: React.ReactNode; count?: string; live?: boolean }[] = [
+  const tabs: { id: Tab; label: string; icon: React.ReactNode; count?: string; live?: boolean; unread?: boolean }[] = [
     { id: "live", label: "Live", icon: <Radio /> },
     { id: "program", label: "Program", icon: <ListOrdered />, count: String(items.length) },
     { id: "files", label: "Files", icon: <Files />, count: String(ws.files.length) },
     { id: "presentation", label: "Presentation", icon: <MonitorPlay />, live: ws.devices.some((d) => d.online) },
+    { id: "people", label: "People", icon: <UsersRound />, count: ws.contacts?.length ? String(ws.contacts.length) : undefined },
+    { id: "updates", label: "Updates", icon: <Megaphone />, count: feed.unread ? String(feed.unread) : undefined, unread: feed.unread > 0 },
     {
       id: "checklist",
       label: "Checklist",
@@ -245,6 +267,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
         </div>
       )}
 
+      {feed.banner && activeTab !== "updates" && <ImportantBanner update={feed.banner} onOpen={() => setTab("updates")} onDismiss={() => feed.dismiss(feed.banner!.id)} />}
       {activeTab === "live" && <ReportPrompt ws={ws} dismissed={dismissedPrompt} onOpen={() => setTab("report")} onDismiss={setDismissedPrompt} />}
 
       <LiveSummary ws={ws} timeline={timeline} />
@@ -254,7 +277,7 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           <button key={t.id} role="tab" aria-selected={activeTab === t.id} className={activeTab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
             {t.icon}
             {t.label}
-            {t.count && <span className="tab-count">{t.count}</span>}
+            {t.count && <span className={`tab-count ${t.unread ? "unread" : ""}`}>{t.count}</span>}
             {t.live && <span className="tab-live" title="A presentation computer is online" />}
           </button>
         ))}
@@ -312,6 +335,8 @@ export default function WorkspacePage({ params }: { params: Promise<{ id: string
           onError={setError}
         />
       )}
+      {activeTab === "people" && <PeoplePanel eventId={event.id} contacts={ws.contacts ?? []} canEdit={!structureLocked} onChanged={load} onError={setError} />}
+      {activeTab === "updates" && <UpdatesPanel eventId={event.id} updates={feed.updates} onPosted={feed.reload} onError={setError} />}
       {activeTab === "checklist" && (
         <ChecklistPanel eventId={event.id} items={ws.checklist} readOnly={readOnly} offline={offline} onError={setError} />
       )}
@@ -418,7 +443,7 @@ function EventHeader({ event, onError }: { event: EventRow; onError: (m: string)
   );
 }
 
-function LiveSummary({ ws, timeline }: { ws: Workspace; timeline: ReturnType<typeof computeTimeline> }) {
+function LiveSummary({ ws, timeline }: { ws: Pick<Workspace, "items">; timeline: ReturnType<typeof computeTimeline> }) {
   const current = ws.items.find((i) => i.id === timeline.currentItemId);
   const next = ws.items.find((i) => i.id === timeline.nextItemId);
   const delay = timeline.currentDelayMinutes;
@@ -657,4 +682,120 @@ function activityIcon(action: string) {
   if (action.startsWith("presentation.") || action.startsWith("readiness.") || action.startsWith("event.devices")) return <MonitorPlay />;
   if (action.startsWith("item.")) return <ListOrdered />;
   return <Activity />;
+}
+
+type ViewerTab = "program" | "people" | "updates";
+const VIEWER_TABS: ViewerTab[] = ["program", "people", "updates"];
+
+/**
+ * What a viewer sees: the program with live timing, the event's people and
+ * its updates (they can post). Read-only otherwise; no files or screens.
+ */
+function ViewerEvent({ id }: { id: string }) {
+  const [ws, setWs] = useState<ViewerWorkspace | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<ViewerTab>(() => tabFromUrl(VIEWER_TABS) ?? "program");
+  const [now, setNow] = useState(() => Date.now());
+  const clockOffset = useRef(0);
+  const feed = useEventUpdates(id, tab === "updates");
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api<ViewerWorkspace>(`/api/events/${id}`);
+      clockOffset.current = Date.parse(data.serverTime) - Date.now();
+      setWs(data);
+      setNow(Date.now());
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+    const poll = setInterval(() => document.visibilityState === "visible" && void load(), POLL_MS);
+    const tick = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => {
+      clearInterval(poll);
+      clearInterval(tick);
+    };
+  }, [load]);
+
+  const timeline = useMemo(() => (ws ? computeTimeline(ws.items, now + clockOffset.current) : null), [ws, now]);
+  if (!ws || !timeline) {
+    return error ? (
+      <div className="error">
+        <AlertCircle />
+        <span>{error}</span>
+      </div>
+    ) : (
+      <div className="stack-lg">
+        <div className="skeleton" style={{ height: 40, width: "45%" }} />
+        <div className="skeleton" style={{ height: 320 }} />
+      </div>
+    );
+  }
+  const { event } = ws;
+  const tabs: { id: ViewerTab; label: string; icon: React.ReactNode; count?: string; unread?: boolean }[] = [
+    { id: "program", label: "Program", icon: <ListOrdered />, count: String(ws.items.length) },
+    { id: "people", label: "People", icon: <UsersRound />, count: ws.contacts.length ? String(ws.contacts.length) : undefined },
+    { id: "updates", label: "Updates", icon: <Megaphone />, count: feed.unread ? String(feed.unread) : undefined, unread: feed.unread > 0 },
+  ];
+
+  return (
+    <div className="stack-lg" data-testid="viewer-event">
+      <div>
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <Link href="/events">Events</Link>
+          <ChevronRight />
+          <span className="truncate">{event.title}</span>
+        </nav>
+        <div className="ws-header">
+          <div className="stack-sm" style={{ minWidth: 0 }}>
+            <div className="ws-title">
+              <h1>{event.title}</h1>
+              <span className={`badge s-${event.status}`}>{EVENT_STATUS_LABELS[event.status]}</span>
+              <span className="badge badge-info no-dot">Viewer</span>
+            </div>
+            <div className="meta">
+              <span>
+                <Clock />
+                {fmtDate(event.startsAt)} · {fmtTime(event.startsAt)}–{fmtTime(event.endsAt)}
+              </span>
+              {event.venue && (
+                <span>
+                  <MapPin />
+                  {event.venue}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+      {error && (
+        <div className="error" role="alert">
+          <AlertCircle />
+          <span className="alert-body">{error}</span>
+          <button className="btn-sm btn-ghost btn-icon" aria-label="Dismiss" onClick={() => setError(null)}>
+            <X />
+          </button>
+        </div>
+      )}
+      {feed.banner && tab !== "updates" && <ImportantBanner update={feed.banner} onOpen={() => setTab("updates")} onDismiss={() => feed.dismiss(feed.banner!.id)} />}
+      <LiveSummary ws={ws} timeline={timeline} />
+      <div className="tabs" role="tablist">
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
+            {t.icon}
+            {t.label}
+            {t.count && <span className={`tab-count ${t.unread ? "unread" : ""}`}>{t.count}</span>}
+          </button>
+        ))}
+      </div>
+      {tab === "program" && (
+        <ProgramList eventId={event.id} items={ws.items} files={[]} timeline={timeline} readOnly offline={false} defaultStart={toLocalInput(event.startsAt)} onChanged={load} onError={setError} />
+      )}
+      {tab === "people" && <PeoplePanel eventId={event.id} contacts={ws.contacts} canEdit={false} onChanged={load} onError={setError} />}
+      {tab === "updates" && <UpdatesPanel eventId={event.id} updates={feed.updates} onPosted={feed.reload} onError={setError} />}
+    </div>
+  );
 }

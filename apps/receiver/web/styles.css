@@ -13,6 +13,9 @@ html, body { height: 100%; }
 body.display { background: #000; overflow: hidden; cursor: none; }
 #stage, .screen, #holding, #idle { position: fixed; inset: 0; }
 #stage { display: flex; align-items: center; justify-content: center; }
+/* Transition video between program items: above the file opening underneath. */
+#transition { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; z-index: 12; }
+#transition.hidden { display: none; }
 .fill { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; transform-origin: center; transition: transform .2s; }
 .web-frame { border: 0; background: #fff; transform-origin: top left; }
 .pdf-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }

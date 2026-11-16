@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, QrCode, RefreshCw, Settings2, X } from "lucide-react";
+import { Clapperboard, ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, QrCode, RefreshCw, Settings2, X } from "lucide-react";
+import { TransitionVideo } from "@/components/TransitionVideo";
 import { useMe } from "@/components/AppShell";
 import { confirmDialog } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDateTime } from "@/lib/format";
-import type { DeviceRow, EventDeviceRow, FileRow } from "@/lib/types";
+import type { DeviceRow, EventDeviceRow, FileRow, TransitionVideoInfo } from "@/lib/types";
 
 /**
  * Presentation computers for this event: assignment, live status from the
@@ -59,6 +60,7 @@ export function PresentationPanel({
   return (
     <div className="stack-lg">
       <JoinCard eventId={eventId} readOnly={readOnly} onError={onError} />
+      <TransitionCard eventId={eventId} readOnly={readOnly} onError={onError} />
 
       {assigned.length === 0 && !editing && (
         <div className="card empty">
@@ -332,6 +334,91 @@ interface JoinStatus {
  * PIN out to the technician, who picks this event in the app and enters it.
  * Coordinators see whether joining is open, never the PIN.
  */
+interface EventTransition {
+  mode: "default" | "custom" | "off";
+  own: TransitionVideoInfo | null;
+  default: TransitionVideoInfo | null;
+}
+
+/**
+ * The transition video played on screen when the program moves to another
+ * item: the default (Admin → Branding), this event's own video (administrators
+ * upload it) or none.
+ */
+function TransitionCard({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
+  const me = useMe();
+  const admin = me?.role === "admin";
+  const [t, setT] = useState<EventTransition | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setT((await api<{ transition: EventTransition }>(`/api/events/${eventId}/transition`)).transition);
+    } catch (err) {
+      onError(errorMessage(err));
+    }
+  }, [eventId, onError]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function setMode(mode: EventTransition["mode"]) {
+    setBusy(true);
+    try {
+      setT((await api<{ transition: EventTransition }>(`/api/events/${eventId}/transition`, { method: "PATCH", body: { mode } })).transition);
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!t) return null;
+  const options: { mode: EventTransition["mode"]; label: string; hint: string; disabled?: boolean }[] = [
+    { mode: "default", label: "Default", hint: t.default ? t.default.originalName : "No default uploaded yet (Admin → Branding)" },
+    { mode: "custom", label: "This event's own", hint: t.own ? t.own.originalName : admin ? "Upload a video below" : "An administrator uploads it", disabled: !t.own || !admin },
+    { mode: "off", label: "Off", hint: "No transition between items" },
+  ];
+  return (
+    <section className="card stack" data-testid="transition-card">
+      <div className="card-head">
+        <h3>
+          <Clapperboard className="card-title-icon" /> Transition between items
+        </h3>
+      </div>
+      <p className="muted small">Plays full screen on the presentation computer when the program moves to another item, while the next file opens underneath.</p>
+      <div className="stack-sm" role="radiogroup" aria-label="Transition video">
+        {options.map((o) => (
+          <label key={o.mode} className="check-label panel">
+            <input type="radio" name={`transition-${eventId}`} checked={t.mode === o.mode} disabled={readOnly || busy || o.disabled} onChange={() => void setMode(o.mode)} />
+            <span className="stack-sm" style={{ gap: 0 }}>
+              <strong>{o.label}</strong>
+              <span className="muted small">{o.hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {admin && !readOnly && (
+        <details open={t.mode === "custom"}>
+          <summary className="small">This event's own video</summary>
+          <div style={{ marginTop: 10 }}>
+            <TransitionVideo
+              video={t.own}
+              previewUrl={t.own ? `/api/transitions/${t.own.id}/content` : null}
+              uploadUrl={`/api/events/${eventId}/transition`}
+              canEdit
+              onUploaded={load}
+              onRemove={async () => {
+                setT((await api<{ transition: EventTransition }>(`/api/events/${eventId}/transition`, { method: "DELETE" })).transition);
+              }}
+              onError={onError}
+            />
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}
+
 function JoinCard({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
   const me = useMe();
   const admin = me?.role === "admin";

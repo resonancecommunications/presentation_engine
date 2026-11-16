@@ -16,7 +16,7 @@ import {
 import type { LocalStore } from "../localStore.ts";
 import type { PairingStore } from "./pairing.ts";
 import type { ScreenSettings } from "./screens.ts";
-import { resolveLocalFile, resolvePlaylist } from "./localFiles.ts";
+import { resolveLocalFile, resolvePlaylist, resolveTransition } from "./localFiles.ts";
 import { isLoopback } from "./net.ts";
 
 /**
@@ -65,6 +65,8 @@ export class Hub {
   private broadcastTimer: NodeJS.Timeout | null = null;
   /** Screen state by id (kept while a screen is unplugged, e.g. its holding screen). */
   private byId = new Map<string, ScreenState>();
+  /** The program item each screen last showed: the transition video plays when it changes. */
+  private lastItem = new Map<string, string>();
   /** Screens reported by the desktop shell, in order (null in plain-browser mode). */
   private known: KnownScreen[] | null = null;
   /** Called whenever state changes (heartbeat snapshot, operator UI…). */
@@ -291,6 +293,14 @@ export class Hub {
       } catch (err) {
         return this.reply(controller, id, false, (err as Error).message);
       }
+      // Another program item on this screen: the event's transition video plays first (when it is stored here).
+      if (command.itemId) {
+        if (this.lastItem.get(screenId) !== command.itemId) {
+          const t = await resolveTransition(this.store, command.eventId);
+          if (t) extra.transition = { url: t.url, mimeType: t.mimeType };
+        }
+        this.lastItem.set(screenId, command.itemId);
+      }
     }
 
     const timer = setTimeout(() => {
@@ -312,6 +322,7 @@ export class Hub {
       const s = this.screen(screenId);
       s.current = msg.current;
       if (msg.needsInteraction !== undefined) s.needsInteraction = msg.needsInteraction;
+      s.transitioning = msg.transitioning ?? false;
       this.mirrorMain();
       this.changed();
     }

@@ -7,8 +7,11 @@
  *  /api/*           network only (the app handles offline itself)
  *  other GETs       network-first, falling back to the last cached copy
  *                   (pages, route payloads, icons, manifest)
+ *
+ * It also shows event updates as notifications (Web Push) and opens the
+ * event's Updates tab when one is tapped.
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC = `resonance-static-${VERSION}`;
 const PAGES = `resonance-pages-${VERSION}`;
 
@@ -62,6 +65,42 @@ self.addEventListener("fetch", (event) => {
         }
         return Response.error();
       }
+    })(),
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "Resonance", {
+      body: data.body || "",
+      tag: data.tag,
+      renotify: Boolean(data.tag),
+      icon: "/icon.svg",
+      badge: "/icon.svg",
+      data: { url: data.url || "/events" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || "/events", self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const w of wins) {
+        if (w.url.startsWith(self.location.origin) && "focus" in w) {
+          await w.navigate(url).catch(() => {});
+          return w.focus();
+        }
+      }
+      return self.clients.openWindow(url);
     })(),
   );
 });

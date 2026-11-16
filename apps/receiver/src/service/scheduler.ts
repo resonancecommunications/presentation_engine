@@ -236,6 +236,7 @@ export class Scheduler {
             label: x.label,
             connected: x.connected,
             holding: x.holding,
+            transitioning: x.transitioning ?? false,
             fit: x.fit,
             current: x.current && { fileId: x.current.fileId, name: x.current.name, category: x.current.category, playback: x.current.playback, page: x.current.page, pageCount: x.current.pageCount },
           })),

@@ -71,6 +71,13 @@ export class LocalStore {
     return localRelativePath(f);
   }
 
+  /** The event's transition video between program items: _transition/<sha256>.<ext> (from validated manifest fields). */
+  transitionPath(eventId: string, t: { sha256: string; mimeType: string }): string {
+    if (!/^[a-f0-9]{64}$/.test(t.sha256)) throw new Error("Invalid transition checksum");
+    const ext = t.mimeType === "video/webm" ? "webm" : t.mimeType === "video/quicktime" ? "mov" : "mp4";
+    return path.join(this.eventDir(eventId), "_transition", `${t.sha256}.${ext}`);
+  }
+
   async ensureLayout(eventId: string): Promise<void> {
     for (const dir of Object.values(CATEGORY_DIRS)) {
       await mkdir(path.join(this.eventDir(eventId), dir), { recursive: true });
@@ -187,6 +194,15 @@ export class LocalStore {
             // e.g. Windows refuses to delete a file the viewer has open; retried next sync.
           }
         }
+      }
+    }
+    // Transition videos other than the current one (replaced or turned off).
+    const tDir = path.join(this.eventDir(eventId), "_transition");
+    const keepT = manifest.transition ? path.basename(this.transitionPath(eventId, manifest.transition)) : null;
+    for (const name of await readdir(tDir).catch(() => [] as string[])) {
+      if (name !== keepT && name !== `${keepT}.partial`) {
+        await rm(path.join(tDir, name), { force: true }).catch(() => {});
+        removed.push(`_transition/${name}`);
       }
     }
     // Extracted packages of versions that are no longer current.

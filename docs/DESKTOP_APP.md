@@ -193,6 +193,24 @@ tablet (and the operator console) can switch to **Dark** (for dark venues) or
 **Auto** (follows the device) under **System → This device**. The screen
 preview stays dark, like the projector.
 
+## Transition between items
+
+When the program moves to another item (Start on the platform's Live tab, or a
+file of another item on a tablet), the screen first plays the event's
+transition video, while the next file opens underneath. It then shows the file
+and starts it if it is a video or audio.
+
+- **Which video:** administrators upload a default under **Admin → Branding**.
+  An event can use its own video or turn transitions off (event →
+  **Presentation** tab).
+- **Downloads:** the computer downloads the video with the event's files. If it
+  isn't there yet, nothing plays and the file simply opens.
+- **When it doesn't play:** another file of the same item, a file opened from
+  the file list, or slide changes don't trigger it.
+- **Cutting it short:** any command (for example the holding screen, Close or
+  another file) stops it.
+- **Status:** live control shows "Transition playing…" while it runs.
+
 ## Stage timer
 
 A countdown timer for speakers and sessions, in the **Stage timer** card of

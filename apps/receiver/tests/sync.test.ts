@@ -43,6 +43,8 @@ class FakePlatform {
   cutAfter: number | null = null;
   /** Event status on the platform. */
   status = "ready";
+  /** The event's transition video between items (null = none). */
+  transition: { id: string; content: Buffer; serve?: Buffer } | null = null;
   server!: http.Server;
   url = "";
 
@@ -76,6 +78,13 @@ class FakePlatform {
         required: f.required ?? true,
         downloadUrl: `/api/files/${f.fileId}/content?version=${f.version}`,
       })),
+      transition: this.transition && {
+        id: this.transition.id,
+        mimeType: "video/mp4",
+        sizeBytes: this.transition.content.length,
+        sha256: sha(this.transition.content),
+        downloadUrl: `/api/transitions/${this.transition.id}/content`,
+      },
     };
   }
 
@@ -93,6 +102,10 @@ class FakePlatform {
       const e = this.manifest().event;
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ event: { id: e.id, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, status: e.status } }));
       return;
+    }
+    if (this.transition && url.pathname === `/api/transitions/${this.transition.id}/content`) {
+      this.downloads++;
+      return void res.writeHead(200).end(this.transition.serve ?? this.transition.content);
     }
     const m = /^\/api\/files\/([^/]+)\/content$/.exec(url.pathname);
     if (m) {
@@ -191,6 +204,41 @@ describe("syncEvent", () => {
     expect(platform.downloads).toBe(before);
     expect(r.downloaded).toBe(0);
     expect(r.synced).toBe(2);
+  });
+
+  it("downloads the transition video, verifies it, and replaces it when it changes", async () => {
+    platform.files = [file("deck.pptx", "presentation", "slides")];
+    const first = Buffer.from("transition-one");
+    platform.transition = { id: randomUUID(), content: first };
+    await syncEvent(client, store, EVENT_ID);
+    const t1 = path.join(eventDir(), "_transition", `${sha(first)}.mp4`);
+    expect(await readFile(t1, "utf8")).toBe("transition-one");
+
+    // unchanged: not downloaded again
+    const before = platform.downloads;
+    await syncEvent(client, store, EVENT_ID);
+    expect(platform.downloads).toBe(before);
+
+    // replaced: the new one downloads, the old one is removed
+    const second = Buffer.from("transition-two");
+    platform.transition = { id: randomUUID(), content: second };
+    const r = await syncEvent(client, store, EVENT_ID);
+    expect(await readdir(path.join(eventDir(), "_transition"))).toEqual([`${sha(second)}.mp4`]);
+    expect(r.removed).toEqual([`_transition/${sha(first)}.mp4`]);
+
+    // corrupted bytes never land; the event is still ready (the transition is optional)
+    const bad = Buffer.from("transition-three");
+    platform.transition = { id: randomUUID(), content: bad, serve: Buffer.from("something-else!!") };
+    const events: string[] = [];
+    await syncEvent(client, store, EVENT_ID, { onEvent: (e) => e.type === "transition" && events.push(e.error ?? "") });
+    expect(events[0]).toMatch(/checksum mismatch/);
+    expect(await readdir(path.join(eventDir(), "_transition"))).toEqual([]);
+    expect((await verifyEvent(store, EVENT_ID)).ready).toBe(true);
+
+    // turned off: removed
+    platform.transition = null;
+    await syncEvent(client, store, EVENT_ID);
+    expect(await readdir(path.join(eventDir(), "_transition"))).toEqual([]);
   });
 
   it("fetches a new version and removes the outdated one", async () => {

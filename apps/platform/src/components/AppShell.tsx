@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
-import { CalendarDays, LogOut, Menu as MenuIcon, MonitorSmartphone, Users } from "lucide-react";
+import { CalendarDays, Clapperboard, LogOut, Menu as MenuIcon, MonitorSmartphone, Users } from "lucide-react";
+import { USER_ROLE_LABELS } from "@resonance/shared";
 import { api, ApiError } from "@/lib/api";
 import type { Me } from "@/lib/types";
 import { SyncBadge } from "./SyncBadge";
@@ -96,6 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="nav-label eyebrow">Administration</div>
                 {link("/admin/users", "Users", <Users />)}
                 {link("/admin/devices", "Devices", <MonitorSmartphone />)}
+                {link("/admin/branding", "Branding", <Clapperboard />)}
               </>
             )}
           </nav>
@@ -106,7 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="avatar">{initials(me.name)}</span>
                 <span className="who">
                   <strong className="truncate">{me.name}</strong>
-                  <span>{me.role === "admin" ? "Administrator" : "Coordinator"}</span>
+                  <span>{USER_ROLE_LABELS[me.role]}</span>
                 </span>
               </Link>
               <button className="btn-ghost btn-icon btn-sm" onClick={logout} aria-label="Sign out" title="Sign out">

@@ -83,6 +83,7 @@ async function main(argv: string[]): Promise<number> {
           }
           if (e.type === "cleanup") console.log(`  Removed ${e.removed.length} obsolete file(s)`);
           if (e.type === "report" && !e.ok) console.log(`  (status report not sent: ${e.error})`);
+          if (e.type === "transition" && !e.ok) console.log(`  (${e.error}; no transition will play until it downloads)`);
         },
       });
       console.log(

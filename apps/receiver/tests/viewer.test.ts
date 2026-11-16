@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
@@ -37,6 +38,8 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
   let n = 0;
   let site: http.Server;
   let siteUrl = "";
+  let store: LocalStore;
+  let webm: Buffer;
 
   async function cmd(command: Command) {
     const id = `t${++n}`;
@@ -101,8 +104,10 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     siteUrl = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
 
     const dataDir = mkdtempSync(path.join(tmpdir(), "resonance-viewer-"));
+    store = new LocalStore(dataDir);
+    webm = Buffer.from(webmB64, "base64");
     fx = await writeLocalEvent(
-      new LocalStore(dataDir),
+      store,
       [
         { name: "Agenda.pdf", category: "document", mimeType: "application/pdf", content: makePdf(3) },
         { name: "Blue.png", category: "image", mimeType: "image/png", content: makePng(160, 90, [30, 80, 200]) },
@@ -322,6 +327,51 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     await shot("idle");
   });
 
+  it("plays the transition video when the program item changes, with the next file opening underneath", async () => {
+    // The event's transition (as sync stores it): in the manifest and at _transition/<sha256>.webm
+    const m = (await store.readManifest(ev()))!;
+    const sha256 = createHash("sha256").update(webm).digest("hex");
+    const transition = { id: randomUUID(), mimeType: "video/webm", sizeBytes: webm.length, sha256, downloadUrl: "/api/transitions/x/content" };
+    await store.writeManifest(ev(), { ...m, transition });
+    const tPath = store.transitionPath(ev(), transition);
+    mkdirSync(path.dirname(tPath), { recursive: true });
+    writeFileSync(tPath, webm);
+    // Item ids this screen has not shown yet (earlier tests opened the fixture's items).
+    const gallery = randomUUID();
+    const transitioning = () => r.state.screens.some((x) => x.transitioning);
+    try {
+      // a new item: transition first, the image opens underneath, then shows
+      expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(1), itemId: gallery })).toMatchObject({ ok: true });
+      await until(() => transitioning());
+      expect(await visible("#transition")).toBe(true);
+      expect(r.state.current?.name).toBe("Blue.png"); // already open underneath
+      await shot("transition");
+      await until(() => !transitioning(), 8000);
+      expect(await visible("#transition")).toBe(false);
+
+      // another file of the same item: no transition
+      expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(2), itemId: gallery })).toMatchObject({ ok: true });
+      await until((s) => s.current?.name === "Red.png");
+      expect(await visible("#transition")).toBe(false);
+
+      // a file without an item (opened from the file list): no transition
+      expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(0) })).toMatchObject({ ok: true });
+      await until((s) => s.current?.category === "document");
+      expect(await visible("#transition")).toBe(false);
+
+      // the next item: the transition plays; any command cuts it short
+      expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(1), itemId: randomUUID() })).toMatchObject({ ok: true });
+      await until(() => transitioning());
+      expect(await cmd({ type: "SHOW_HOLDING_SCREEN" })).toMatchObject({ ok: true });
+      await until(() => !transitioning(), 2000);
+      expect(await visible("#transition")).toBe(false);
+      await cmd({ type: "RETURN_TO_EVENT" });
+      await cmd({ type: "CLOSE_FILE" });
+    } finally {
+      await store.writeManifest(ev(), { ...m, transition: null });
+    }
+  });
+
   it("tablet control app: pair with PIN, open a file, turn pages, holding screen", async () => {
     const tablet = await browser.newPage({ viewport: { width: 820, height: 1180 } }); // iPad-sized
     await tablet.goto(`${r.localUrl}/control`);
@@ -410,7 +460,8 @@ describe.skipIf(!CHROME)("display viewer (real browser)", () => {
     expect(await cmd({ type: "CLOSE_FILE" })).toMatchObject({ ok: true }); // screen 1 (main) back to the event screen
     expect(await cmd({ type: "OPEN_FILE", eventId: ev(), fileId: file(2), screen: "side" })).toMatchObject({ ok: true });
     await until((s) => s.screens[1]!.current?.name === "Red.png");
-    expect(r.state.screens[0]!.current).toBeNull();
+    // the display reports its new state shortly after acknowledging (throttled)
+    await until((s) => s.screens[0]!.current === null);
     expect(await visible("#idle")).toBe(true);
     await side.locator("#stage img").waitFor();
 

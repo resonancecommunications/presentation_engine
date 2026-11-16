@@ -4,7 +4,7 @@ import { createSession, deleteUserSessions, isSecureRequest, sessionCookie } fro
 import { changePassword } from "@/server/services/users";
 
 /** Changes the caller's password and signs out every other session. */
-export const POST = route("user", async ({ req, db, user }) => {
+export const POST = route("member", async ({ req, db, user }) => {
   const input = await body(req, passwordChangeSchema);
   await changePassword(db, user.id, input.currentPassword, input.newPassword);
   await deleteUserSessions(db, user.id);

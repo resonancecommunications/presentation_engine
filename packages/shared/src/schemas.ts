@@ -130,3 +130,40 @@ export type EventUpdateInput = z.infer<typeof eventUpdateSchema>;
 export type ProgramItemCreateInput = z.infer<typeof programItemCreateSchema>;
 export type ProgramItemUpdateInput = z.infer<typeof programItemUpdateSchema>;
 export type ItemStatusInput = z.infer<typeof itemStatusSchema>;
+
+// ------------------------------------------------------------------ people & updates
+
+export const contactInputSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(120),
+  role: z.string().trim().max(80).default(""),
+  organization: optionalText(120),
+  phone: optionalText(40),
+  email: z
+    .string()
+    .trim()
+    .max(200)
+    .transform((v) => (v === "" ? null : v))
+    .pipe(z.email("Invalid email").nullable())
+    .nullable()
+    .optional(),
+  notes: optionalText(500),
+});
+export type ContactInput = z.infer<typeof contactInputSchema>;
+export const contactUpdateSchema = contactInputSchema.partial();
+export const contactOrderSchema = z.object({ contactIds: z.array(z.uuid()).max(500) });
+
+export const updatePostSchema = z.object({
+  body: z.string().trim().min(1, "Write something").max(1000),
+  important: z.boolean().optional(),
+});
+
+export const viewerSignupSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(120),
+  email: z.email("Invalid email").max(200),
+  password: z.string().min(10, "At least 10 characters").max(200),
+});
+
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.url().max(1000),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+});

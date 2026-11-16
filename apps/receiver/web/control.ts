@@ -693,6 +693,7 @@ function topBar(s: ReceiverState) {
       chip(connected ? "on" : "off", connected ? "Receiver connected" : "Receiver offline — reconnecting…"),
       chip(d.connected ? (d.needsInteraction ? "warn" : "on") : "off", d.connected ? (d.needsInteraction ? "Display needs a click to enable sound" : "Display ready") : "Display not connected"),
       chip(s.receiver.platformOnline ? "on" : "warn", s.receiver.platformOnline ? "Platform online" : "Offline mode (local files)"),
+      s.screens.some((x) => x.transitioning) ? chip("on", "Transition playing…") : null,
     ),
   );
 }

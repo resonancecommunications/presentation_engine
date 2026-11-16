@@ -5,7 +5,7 @@
  *
  *   BASE=http://localhost:3100 EMAIL=… PASSWORD=… SHOTS=/tmp/shots tsx scripts/ui-check.ts
  */
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Page } from "playwright-core";
@@ -277,6 +277,71 @@ try {
   await shot(page, "6-live-two-screens");
   step("second screen: chosen in the Live tab, a file opened on it alone");
   await display2.close();
+
+  // ---- people: a contact with a role, tap-to-call
+  await page.getByRole("tab", { name: /People/ }).click();
+  await page.getByRole("button", { name: "Add contact" }).click();
+  const contactForm = page.getByTestId("contact-form");
+  await contactForm.getByLabel("Name").fill("Sam Stage");
+  await contactForm.getByLabel("Role at the event").fill("Stage manager");
+  await contactForm.getByLabel("Phone").fill("+251 911 000 000");
+  await contactForm.getByRole("button", { name: "Add contact" }).click();
+  await page.getByTestId("contacts").getByRole("link", { name: /\+251 911 000 000/ }).waitFor();
+  step("People: contact added with role and a tap-to-call number");
+
+  // ---- viewers join by QR code (the link the code encodes), sign up, land on the event read-only
+  await page.getByRole("button", { name: "Invite viewers" }).click();
+  await page.getByTestId("viewer-qr").locator("svg").waitFor();
+  const inviteLink = (await page.getByTestId("viewer-link").innerText()).trim();
+  if (!inviteLink.includes("/v/")) throw new Error(`unexpected invite link ${inviteLink}`);
+  await shot(page, "7-people-viewer-qr");
+  step("administrator opened the viewer invite: QR code and link shown");
+
+  const viewerCtx = await browser.newContext({ viewport: { width: 390, height: 844 } }); // a phone, signed out
+  const viewer = await viewerCtx.newPage();
+  viewer.on("pageerror", (e) => console.error("[viewer page error]", e.message));
+  await viewer.goto(inviteLink);
+  await viewer.getByRole("heading", { name: title }).waitFor();
+  await viewer.getByLabel("Your name").fill("Vera Viewer");
+  await viewer.getByLabel("Email").fill(`viewer-${Date.now().toString(36)}@example.com`);
+  await viewer.getByLabel("Choose a password").fill("viewer-password-1");
+  await viewer.getByRole("button", { name: "Create account and join" }).click();
+  await viewer.getByTestId("viewer-event").waitFor();
+  const viewerTabs = await viewer.getByRole("tab").allInnerTexts();
+  if (viewerTabs.length !== 3 || !/Program/.test(viewerTabs[0]!) || !/People/.test(viewerTabs[1]!) || !/Updates/.test(viewerTabs[2]!)) throw new Error(`viewer tabs: ${viewerTabs.join(", ")}`);
+  await viewer.getByRole("tab", { name: /People/ }).click();
+  await viewer.getByText("Sam Stage").waitFor();
+  await shot(viewer, "8-viewer-people");
+  step("viewer scanned the code, signed up and sees Program, People and Updates only");
+
+  // ---- updates: the viewer posts; the coordinator sees it with an unread badge; an important update shows a banner
+  await viewer.getByRole("tab", { name: /Updates/ }).click();
+  await viewer.getByTestId("update-composer").getByRole("textbox").fill("Doors are open, queue at entrance B");
+  await viewer.getByRole("button", { name: "Post" }).click();
+  await viewer.getByTestId("update-feed").getByText("Doors are open").waitFor();
+  await page.getByRole("tab", { name: /Updates\s*1/ }).waitFor({ timeout: 20_000 });
+  step("viewer posted an update; the coordinator's Updates tab shows 1 unread");
+  await page.getByRole("tab", { name: /Updates/ }).click();
+  await page.getByText("Doors are open, queue at entrance B").waitFor();
+  await page.getByTestId("update-composer").getByRole("textbox").fill("Keynote moved to 10:30");
+  await page.getByLabel(/Important/).check();
+  await page.getByRole("button", { name: "Post" }).click();
+  await viewer.getByRole("tab", { name: /Program/ }).click();
+  await viewer.getByTestId("important-update").getByText("Keynote moved to 10:30").waitFor({ timeout: 20_000 });
+  await shot(viewer, "9-viewer-important-banner");
+  step("important update from the coordinator shows as a banner on the viewer's phone");
+  await viewerCtx.close();
+
+  // ---- transition video: the default uploaded in Admin → Branding reaches the presentation computer
+  await page.goto(`${BASE}/admin/branding`);
+  const sting = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.alloc(2048, 3)]);
+  await page.getByTestId("transition-video").locator('input[type="file"]').setInputFiles({ name: "sting.mp4", mimeType: "video/mp4", buffer: sting });
+  await page.getByText(/sting\.mp4 ·/).waitFor();
+  await until(() => existsSync(path.join(dataDir, "Events", eventId, "_transition")) && readdirSync(path.join(dataDir, "Events", eventId, "_transition")).some((n) => n.endsWith(".mp4")), "transition video synced to the presentation computer", 60_000);
+  await page.goto(`${BASE}/events/${eventId}`);
+  await page.getByRole("tab", { name: /Presentation/ }).click();
+  await page.getByTestId("transition-card").getByText("sting.mp4").waitFor();
+  step("default transition uploaded in Branding; the presentation computer downloaded it; the event uses it");
 
   console.log("UI CHECK PASSED");
 } finally {

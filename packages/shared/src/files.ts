@@ -154,6 +154,16 @@ export const manifestItemSchema = z.object({
   fileIds: z.array(z.uuid()),
 });
 
+/** The transition video the event plays between program items (optional; older receivers ignore it). */
+export const manifestTransitionSchema = z.object({
+  id: z.uuid(),
+  mimeType: z.string(),
+  sizeBytes: z.number().int().min(0),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  downloadUrl: z.string(),
+});
+export type ManifestTransition = z.infer<typeof manifestTransitionSchema>;
+
 export const eventManifestSchema = z.object({
   manifestVersion: z.literal(MANIFEST_VERSION),
   /** Content hash of event+items+files; changes whenever anything relevant changes. */
@@ -169,6 +179,7 @@ export const eventManifestSchema = z.object({
   }),
   items: z.array(manifestItemSchema),
   files: z.array(manifestFileSchema),
+  transition: manifestTransitionSchema.nullable().optional(),
 });
 
 export type ManifestFile = z.infer<typeof manifestFileSchema>;

@@ -539,3 +539,72 @@ be connected to the platform; without it the plain addresses are still shown.
   `qrcode`, the same one-tap pairing as the desktop app's QR code. No token is
   issued.
 - **Addresses:** only http(s) control URLs from the receiver are passed on.
+
+### ADR-33 Viewer role, per event, joined by QR code
+
+People who follow an event without running it (clients, speakers, crew)
+get a **viewer** account.
+
+- **Default deny:** in `route()`, the `user` level (and `user_or_device`)
+  refuses viewers, so every existing staff route stays closed to them without
+  being edited one by one. A new `member` level admits any signed-in person;
+  those handlers call `assertEventAccess`: staff see every event, viewers need
+  an `event_members` row with `access = 'viewer'` (404 otherwise, so events
+  cannot be probed).
+- **What viewers get:** the event list filtered to their events, and a trimmed
+  workspace (`getViewerWorkspace`): event, program with live timing and
+  contacts. No files, presentation computers, checklist, remarks or join PIN.
+  They read and post updates (ADR-34).
+- **Joining:** an administrator opens a viewer invite on the event
+  (`events.viewer_invite`, 24 random bytes, base64url, stored readable like the
+  join PIN, because the admin shows it again). The QR code encodes
+  `<origin>/v/<code>`. That public page shows the event's title, date and venue
+  and offers **sign up** (creates a viewer account, joins, signs in) or, when
+  signed in, **join**. Staff who scan it only get a notification preference row
+  (`access = 'staff'`). New code and Close make old codes stop working.
+  Sign-ups and lookups are rate limited.
+- **Contacts** (`event_contacts`) are typed in by staff (name, role,
+  organization, phone, email, notes; ordered). They are part of the staff
+  workspace, so of the offline snapshot too.
+
+### ADR-34 Event updates and Web Push
+
+- **Feed:** `event_updates`. Anyone on the event posts, viewers included (10 a
+  minute each). Staff can mark one **important**: everyone sees it as a
+  banner until they dismiss it on their device. Authors and staff remove posts
+  (soft delete). Clients poll with the workspace (10 s); the unread count and
+  dismissals are per device (localStorage).
+- **Push:** `web-push`, VAPID keys from `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`
+  / `VAPID_SUBJECT`. In development missing keys are generated once into
+  `data/vapid.json`. In production missing keys turn push off and the feed
+  still works. Browsers subscribe after "Notify me on this device"
+  (`push_subscriptions`, one per browser). A post notifies the event's members
+  whose `notify` is on, plus its coordinator unless they turned it off, never
+  the author. Delivery is fire-and-forget; 404/410 answers delete the
+  subscription. The service worker shows the notification and opens the
+  event's Updates tab. On iPhone/iPad this needs the app on the Home Screen
+  (iOS 16.4+).
+
+### ADR-35 Transition video between program items
+
+- **Scope:** administrators upload a default (`transition_videos.event_id` null,
+  Admin → Branding) and, optionally, an event's own. `events.transition_mode`
+  is `default`, `custom` or `off`. Coordinators can switch between default and
+  off; the event's own video is the administrator's choice. MP4, MOV or WebM,
+  up to 200 MB, validated like uploads.
+- **Delivery:** the manifest gets an optional `transition` (id, type, size,
+  SHA-256, URL). It is part of the revision, so replacing it re-syncs
+  computers, and older receivers ignore it. A computer may download it only
+  when it is the video of an event it is assigned to. The receiver stores it as
+  `Events/<id>/_transition/<sha256>.<ext>` after checking the checksum. It is
+  not needed for readiness.
+- **Trigger:** the hub remembers the program item each screen last showed. An
+  `OPEN_FILE` with a different `itemId` carries `transition` to that screen's
+  display. Same item, no item (opened from the file list) or no local copy: no
+  transition.
+- **Display:** the video plays above everything (muted if sound is blocked)
+  while the next file opens underneath without autoplay. When it ends, the
+  file starts if autoplay was asked. Any other command cuts it short, and a
+  60-second safety stops a stuck video. Screens report `transitioning`, shown
+  in live control and on the Live tab.
+

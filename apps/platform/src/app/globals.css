@@ -267,6 +267,24 @@
 @media (max-width: 760px) { .device-card .stats { grid-template-columns: 1fr 1fr; } }
 .device-icon { width: 40px; height: 40px; border-radius: var(--r); display: grid; place-items: center; background: var(--deep); color: var(--teal); flex: 0 0 auto; }
 /* Event PIN for joining from the desktop app (admin) */
+/* People & updates */
+.contact-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.contact { display: flex; flex-direction: column; gap: 10px; }
+.contact-edit { margin: 0 -6px -6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.contact-actions { gap: 6px; }
+.contact-actions .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.invite-card { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.invite-link { display: block; padding: 8px 10px; border-radius: var(--r); background: var(--surface-2, #f3f5f4); font-size: var(--text-xs); word-break: break-all; }
+.update { display: flex; flex-direction: column; gap: 8px; }
+.update.is-important { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.update-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.avatar.small { width: 26px; height: 26px; }
+.notify-row { padding: 10px 14px; border: 1px dashed var(--border); border-radius: var(--r); }
+.notify-row > svg.lucide { width: 18px; height: 18px; color: var(--text-2); }
+.update-banner { align-items: center; }
+.tab-count.unread { background: var(--accent); color: #fff; }
+.transition-preview { width: 100%; max-width: 420px; border-radius: var(--r); background: #000; }
+.viewer-join { max-width: 440px; margin: 6vh auto; padding: 0 16px; }
 .share-dialog { width: min(420px, calc(100vw - 32px)); }
 .share-qr { width: 240px; height: 240px; margin: 4px auto; padding: 8px; background: #fff; border-radius: 12px; border: 1px solid var(--border); }
 .share-qr svg { width: 100%; height: 100%; display: block; }

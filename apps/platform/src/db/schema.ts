@@ -13,7 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { CHECKLIST_SECTIONS, EVENT_STATUSES, FILE_CATEGORIES, ITEM_STATUSES, SYNC_STATUSES, USER_ROLES } from "@resonance/shared";
+import { CHECKLIST_SECTIONS, EVENT_STATUSES, FILE_CATEGORIES, ITEM_STATUSES, SYNC_STATUSES, TRANSITION_MODES, USER_ROLES } from "@resonance/shared";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -25,6 +25,8 @@ export const itemStatus = pgEnum("item_status", ITEM_STATUSES);
 export const fileCategory = pgEnum("file_category", FILE_CATEGORIES);
 export const syncStatus = pgEnum("sync_status", SYNC_STATUSES);
 export const checklistSection = pgEnum("checklist_section", CHECKLIST_SECTIONS);
+export const memberAccess = pgEnum("member_access", ["viewer", "staff"]);
+export const transitionMode = pgEnum("transition_mode", TRANSITION_MODES);
 
 export const users = pgTable(
   "users",
@@ -82,6 +84,14 @@ export const events = pgTable(
     joinOpenedAt: ts("join_opened_at"),
     /** Wrong PINs since joining was opened; joining closes after too many. */
     joinFailures: integer("join_failures").notNull().default(0),
+    /**
+     * Viewers join the event by scanning a QR code with this secret (admin
+     * only). Null = closed. Stored readable: the administrator shows it again.
+     */
+    viewerInvite: text("viewer_invite"),
+    viewerInviteOpenedAt: ts("viewer_invite_opened_at"),
+    /** Transition video between program items: the default one, the event's own, or none. */
+    transitionMode: transitionMode("transition_mode").notNull().default("default"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     /** Optimistic concurrency / sync version. Incremented on every change. */
     version: integer("version").notNull().default(1),
@@ -318,6 +328,100 @@ export const reportPhotos = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("report_photos_event_idx").on(t.eventId, t.day, t.createdAt)],
+);
+
+/** People at the event (typed in; most have no account). */
+export const eventContacts = pgTable(
+  "event_contacts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    role: text("role").notNull().default(""),
+    organization: text("organization"),
+    phone: text("phone"),
+    email: text("email"),
+    notes: text("notes"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("event_contacts_event_idx").on(t.eventId, t.sortOrder)],
+);
+
+/**
+ * People on an event. access "viewer": a viewer account may see the event.
+ * access "staff": only a notification preference (staff see every event).
+ */
+export const eventMembers = pgTable(
+  "event_members",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    access: memberAccess("access").notNull(),
+    notify: boolean("notify").notNull().default(true),
+    joinedAt: ts("joined_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.userId] }), index("event_members_user_idx").on(t.userId)],
+);
+
+/** Updates posted to everyone on the event (viewers included). */
+export const eventUpdates = pgTable(
+  "event_updates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    authorName: text("author_name").notNull(),
+    body: text("body").notNull(),
+    important: boolean("important").notNull().default(false),
+    createdAt: createdAt(),
+    deletedAt: ts("deleted_at"),
+  },
+  (t) => [index("event_updates_event_idx").on(t.eventId, t.createdAt)],
+);
+
+/** Web Push subscriptions (one per browser / installed app). */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+    lastOkAt: ts("last_ok_at"),
+  },
+  (t) => [uniqueIndex("push_subscriptions_endpoint_idx").on(t.endpoint), index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+/** Transition videos: the global default (event_id null) and events' own. */
+export const transitionVideos = pgTable(
+  "transition_videos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id").references(() => events.id, { onDelete: "cascade" }),
+    storageKey: text("storage_key").notNull(),
+    originalName: text("original_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("transition_videos_event_idx").on(t.eventId)],
 );
 
 export type User = typeof users.$inferSelect;

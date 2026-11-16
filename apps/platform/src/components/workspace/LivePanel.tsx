@@ -208,7 +208,9 @@ export function LivePanel({
   const timer = device?.lastStatus?.timer;
   const screenText = holding
     ? `Holding screen${holdingState?.message ? ` — “${holdingState.message}”` : ""}`
-    : showing
+    : (scr ?? screens[0])?.transitioning
+      ? `Transition playing…${showing ? ` then ${showing.name}` : ""}`
+      : showing
       ? `${showing.name}${showing.pageCount ? ` · ${showing.page}/${showing.pageCount}` : ""}${showing.category === "video" || showing.category === "audio" ? ` · ${showing.playback}` : ""}`
       : screenConnected
         ? "Event screen (nothing open)"

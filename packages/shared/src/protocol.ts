@@ -129,6 +129,8 @@ export interface ScreenState {
   current: DisplayContent | null;
   holding: { active: boolean; message: string | null };
   needsInteraction: boolean;
+  /** The transition video between program items is playing on this screen. */
+  transitioning?: boolean;
   fit: ScreenFit;
   width: number | null;
   height: number | null;
@@ -207,6 +209,7 @@ export const displayMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("status"),
     current: displayContentSchema.nullable(),
     needsInteraction: z.boolean().optional(),
+    transitioning: z.boolean().optional(),
   }),
 ]);
 
@@ -246,6 +249,8 @@ export type ServerMessage =
       file?: ResolvedFile;
       playlist?: ResolvedFile[];
       event?: { id: string; title: string };
+      /** OPEN_FILE of another program item: the transition video to play first (receiver-relative url). */
+      transition?: { url: string; mimeType: string };
     }
   | { type: "error"; message: string };
 

@@ -106,6 +106,8 @@ export interface ReceiverStatusSnapshot {
     label: string;
     connected: boolean;
     holding: { active: boolean; message: string | null };
+    /** The transition video between program items is playing. */
+    transitioning?: boolean;
     fit: string;
     current: { name: string; category: string; playback: string; page: number | null; pageCount: number | null; fileId?: string } | null;
   }[];
@@ -146,8 +148,54 @@ export interface Workspace {
   files: FileRow[];
   devices: EventDeviceRow[];
   checklist: ChecklistRow[];
+  contacts: ContactRow[];
   timeline: TimelineSummary;
   serverTime: string;
+}
+
+/** What a viewer gets for an event (read-only). */
+export interface ViewerWorkspace {
+  event: EventRow;
+  items: ItemRow[];
+  contacts: ContactRow[];
+  timeline: TimelineSummary;
+  serverTime: string;
+}
+
+export interface ContactRow {
+  id: string;
+  name: string;
+  role: string;
+  organization: string | null;
+  phone: string | null;
+  email: string | null;
+  notes: string | null;
+  sortOrder: number;
+}
+
+export interface UpdateRow {
+  id: string;
+  authorId: string | null;
+  authorName: string;
+  body: string;
+  important: boolean;
+  createdAt: string;
+}
+
+export interface ViewerRow {
+  id: string;
+  name: string;
+  email: string;
+  isActive: boolean;
+  joinedAt: string;
+}
+
+export interface TransitionVideoInfo {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
 }
 
 export interface ActivityRow {

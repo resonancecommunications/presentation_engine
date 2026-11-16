@@ -41,6 +41,20 @@ export async function resolveLocalFile(
   return { manifest, path: p, file: { ...base, kind: "file", url: `/files/${eventId}/${fileId}` } };
 }
 
+/**
+ * The event's transition video, when it is stored on this computer (named by
+ * its checksum, which was verified when it downloaded). Null otherwise.
+ */
+export async function resolveTransition(store: LocalStore, eventId: string): Promise<{ url: string; mimeType: string; path: string } | null> {
+  const manifest = await store.readManifest(eventId).catch(() => null);
+  const t = manifest?.transition;
+  if (!t) return null;
+  const p = store.transitionPath(eventId, t);
+  const st = await statOrNull(p);
+  if (st?.size !== t.sizeBytes) return null;
+  return { url: `/transition/${eventId}`, mimeType: t.mimeType, path: p };
+}
+
 /** The item's other verified image files, in item order (slideshow playlist). */
 export async function resolvePlaylist(store: LocalStore, manifest: LocalManifest, itemId: string): Promise<ResolvedFile[]> {
   const item = manifest.items.find((i) => i.id === itemId);

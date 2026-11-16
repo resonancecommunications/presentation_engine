@@ -6,11 +6,11 @@ import { ApiError } from "./api";
  * Streams a File to an upload endpoint as the raw request body (XHR so we get
  * upload progress). The server hashes and validates it while writing to disk.
  */
-export function uploadFile<T>(url: string, file: File, onProgress?: (fraction: number) => void): { promise: Promise<T>; abort: () => void } {
+export function uploadFile<T>(url: string, file: File, onProgress?: (fraction: number) => void, method: "POST" | "PUT" = "POST"): { promise: Promise<T>; abort: () => void } {
   const xhr = new XMLHttpRequest();
   const sep = url.includes("?") ? "&" : "?";
   const promise = new Promise<T>((resolve, reject) => {
-    xhr.open("POST", `${url}${sep}filename=${encodeURIComponent(file.name)}`);
+    xhr.open(method, `${url}${sep}filename=${encodeURIComponent(file.name)}`);
     xhr.withCredentials = true;
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => {

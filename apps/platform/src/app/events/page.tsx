@@ -9,6 +9,7 @@ import { kv } from "@/lib/offline/idb";
 import { fmtDate, fmtTime } from "@/lib/format";
 import type { EventRow } from "@/lib/types";
 import { PageHeader } from "@/components/ui";
+import { useMe } from "@/components/AppShell";
 
 type Filter = "active" | "all" | EventStatus;
 
@@ -40,6 +41,7 @@ export default function EventsPage() {
       });
   }, [filter]);
 
+  const viewer = useMe()?.role === "viewer";
   const q = query.trim().toLowerCase();
   const shown = events?.filter((e) => !q || `${e.title} ${e.venue ?? ""} ${e.coordinatorName ?? ""}`.toLowerCase().includes(q)) ?? [];
   const now = Date.now();
@@ -58,10 +60,12 @@ export default function EventsPage() {
         title="Events"
         subtitle="Plan programs, prepare files and run every event live."
         actions={
-          <Link href="/events/new" className="btn btn-primary" aria-disabled={!!offlineAt} style={offlineAt ? { pointerEvents: "none" } : undefined}>
-            <Plus />
-            New event
-          </Link>
+          viewer ? undefined : (
+            <Link href="/events/new" className="btn btn-primary" aria-disabled={!!offlineAt} style={offlineAt ? { pointerEvents: "none" } : undefined}>
+              <Plus />
+              New event
+            </Link>
+          )
         }
       />
 
@@ -109,11 +113,17 @@ export default function EventsPage() {
           <div className="card empty">
             <CalendarPlus />
             <strong>No events yet</strong>
-            <span>Create the first event to start building its program.</span>
-            <Link href="/events/new" className="btn btn-primary" style={{ marginTop: 8 }}>
-              <Plus />
-              New event
-            </Link>
+            {viewer ? (
+              <span>Scan an event's QR code from the administrator to see it here.</span>
+            ) : (
+              <>
+                <span>Create the first event to start building its program.</span>
+                <Link href="/events/new" className="btn btn-primary" style={{ marginTop: 8 }}>
+                  <Plus />
+                  New event
+                </Link>
+              </>
+            )}
           </div>
         )}
         {events && events.length > 0 && shown.length === 0 && (

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   canTransitionEvent,
@@ -18,6 +18,8 @@ import { listItems } from "./programItems";
 import { itemFileMap, listFiles } from "./files";
 import { listEventDevices } from "./devices";
 import { listChecklist } from "./checklist";
+import { listContacts } from "./contacts";
+import { viewerEventIds } from "./members";
 
 const coordinator = alias(users, "coordinator");
 
@@ -43,8 +45,15 @@ const eventColumns = {
 export async function listEvents(
   db: Db,
   opts: { status?: EventStatus; includeArchived?: boolean } = {},
+  /** A viewer sees only the events they joined. */
+  viewer?: SessionUser,
 ) {
   const filters = [];
+  if (viewer && viewer.role === "viewer") {
+    const ids = await viewerEventIds(db, viewer.id);
+    if (!ids.length) return [];
+    filters.push(inArray(events.id, ids));
+  }
   if (opts.status) filters.push(eq(events.status, opts.status));
   else if (!opts.includeArchived) filters.push(ne(events.status, "archived"));
 
@@ -77,15 +86,27 @@ export async function getEvent(db: DbOrTx, id: string) {
 /** Event + schedule (with assigned files) + files + computed timing: the workspace payload. */
 export async function getWorkspace(db: Db, id: string, now = new Date()) {
   const event = await getEvent(db, id);
-  const [rawItems, links, files, devices, checklist] = await Promise.all([
+  const [rawItems, links, files, devices, checklist, contacts] = await Promise.all([
     listItems(db, id),
     itemFileMap(db, id),
     listFiles(db, id),
     listEventDevices(db, id),
     listChecklist(db, id),
+    listContacts(db, id),
   ]);
   const items = rawItems.map((i) => ({ ...i, fileIds: links.get(i.id) ?? [] }));
-  return { event, items, files, devices, checklist, timeline: computeTimeline(items, now), serverTime: now.toISOString() };
+  return { event, items, files, devices, checklist, contacts, timeline: computeTimeline(items, now), serverTime: now.toISOString() };
+}
+
+/**
+ * What a viewer sees: the event, its program with live timing, and its people.
+ * No files, presentation computers, checklist or internal remarks.
+ */
+export async function getViewerWorkspace(db: Db, id: string, now = new Date()) {
+  const { remarks: _remarks, ...event } = await getEvent(db, id);
+  const [rawItems, contacts] = await Promise.all([listItems(db, id), listContacts(db, id)]);
+  const items = rawItems.map(({ remarks: _r, ...i }) => ({ ...i, remarks: null, fileIds: [] as string[] }));
+  return { event: { ...event, remarks: null }, items, contacts, timeline: computeTimeline(items, now), serverTime: now.toISOString() };
 }
 
 export function assertEditable(event: Pick<Event, "status">): void {

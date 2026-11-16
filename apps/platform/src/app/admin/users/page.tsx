@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, UserPlus } from "lucide-react";
+import { USER_ROLE_LABELS } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { useMe } from "@/components/AppShell";
 import { fmtDate } from "@/lib/format";
@@ -89,7 +90,7 @@ export default function UsersPage() {
                       </div>
                     </div>
                   </td>
-                  <td>{u.role === "admin" ? "Administrator" : "Coordinator"}</td>
+                  <td>{USER_ROLE_LABELS[u.role as keyof typeof USER_ROLE_LABELS] ?? u.role}</td>
                   <td className="muted">{fmtDate(u.createdAt)}</td>
                   <td>{u.isActive ? <span className="badge badge-ok">Active</span> : <span className="badge s-archived">Deactivated</span>}</td>
                   <td style={{ textAlign: "right" }}>

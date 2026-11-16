@@ -2,8 +2,9 @@ import { eventCreateSchema, eventListQuerySchema } from "@resonance/shared";
 import { body, json, query, route } from "@/server/http";
 import { createEvent, listEvents } from "@/server/services/events";
 
-export const GET = route("user", async ({ req, db }) => ({
-  events: await listEvents(db, query(req, eventListQuerySchema)),
+/** Staff: every event. Viewers: the events they joined. */
+export const GET = route("member", async ({ req, db, user }) => ({
+  events: await listEvents(db, query(req, eventListQuerySchema), user),
 }));
 
 export const POST = route("user", async ({ req, db, user }) => {

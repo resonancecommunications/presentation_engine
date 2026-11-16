@@ -95,6 +95,15 @@ _Last updated: 2026-11-14 (session 6)_
 - [x] Connection/sync badge in the header ("Offline · N changes waiting", "All changes saved")
 - [x] Online-only actions clearly locked while offline (schedule structure, uploads, assignments, relay)
 
+### People, updates and transitions
+- [x] Event contacts with roles (People tab; tap to call or email; in the offline snapshot)
+- [x] Viewer role per event: joins by the administrator's QR code (sign up or sign in), sees the
+      program with live timing, contacts and updates only; every staff route refuses viewers
+- [x] Updates feed per event (everyone posts, staff mark important → banner), unread badge,
+      Web Push notifications per device and per event
+- [x] Transition video between program items: default (Admin → Branding), event's own, or off;
+      synced to presentation computers, played when the item changes on a screen
+
 ## Fixes after session 6
 
 - **New documents did not reach presentation computers or tablets until much later** (reported by

@@ -8,7 +8,10 @@ import { authenticateDevice, type DeviceInfo } from "./services/devices";
  * Wrapper for Next.js route handlers.
  * - resolves the DB, the session user and/or the registered device
  * - enforces the auth level:
- *     "public" | "user" | "admin"          human sessions (cookie)
+ *     "public" | "user" | "admin"          human sessions (cookie); "user" = staff
+ *                                          (administrators and coordinators): viewers are refused
+ *     "member"                             any signed-in person, viewers included; the
+ *                                          handler checks the event (assertEventAccess)
  *     "device"                             presentation receiver (Bearer rdev_… token)
  *     "user_or_device"                     either
  * - rejects cross-origin state-changing requests (CSRF defence on top of SameSite cookies)
@@ -18,7 +21,7 @@ import { authenticateDevice, type DeviceInfo } from "./services/devices";
  * without a running Next.js server.
  */
 
-type Auth = "public" | "user" | "admin" | "device" | "user_or_device";
+type Auth = "public" | "user" | "member" | "admin" | "device" | "user_or_device";
 
 export interface RouteContext<P> {
   req: Request;
@@ -40,7 +43,7 @@ type NextCtx<P> = { params: Promise<P> };
 type Handler<P> = (req: Request, ctx: NextCtx<P>) => Promise<Response>;
 
 export function route<P = Record<string, never>>(
-  auth: "user" | "admin",
+  auth: "user" | "member" | "admin",
   fn: (ctx: AuthedContext<P>) => Promise<Response | unknown>,
 ): Handler<P>;
 export function route<P = Record<string, never>>(
@@ -67,8 +70,10 @@ export function route<P>(auth: Auth, fn: (ctx: AuthedContext<P> & DeviceContext<
         user = await getSessionUser(db, readCookie(req.headers.get("cookie"), SESSION_COOKIE));
       }
 
-      if ((auth === "user" || auth === "admin") && !user) throw unauthorized();
+      if ((auth === "user" || auth === "member" || auth === "admin") && !user) throw unauthorized();
       if (auth === "admin" && user?.role !== "admin") throw forbidden();
+      // Default deny: viewers reach only routes that explicitly allow them ("member").
+      if ((auth === "user" || auth === "user_or_device") && user?.role === "viewer") throw forbidden("Viewers can only read the event, its people and its updates");
       if (auth === "device" && !device) throw unauthorized();
       if (auth === "user_or_device" && !user && !device) throw unauthorized();
 

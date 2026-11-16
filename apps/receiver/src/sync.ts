@@ -1,5 +1,6 @@
-import { rename, rm } from "node:fs/promises";
-import { PURGEABLE_EVENT_STATUSES, type EventManifest, type ManifestFile, type SyncStatus } from "@resonance/shared";
+import { mkdir, rename, rm } from "node:fs/promises";
+import path from "node:path";
+import { PURGEABLE_EVENT_STATUSES, type EventManifest, type ManifestFile, type ManifestTransition, type SyncStatus } from "@resonance/shared";
 import { LocalStore, sha256File, statOrNull, type LocalFileState, type LocalManifest } from "./localStore.ts";
 import type { PlatformClient } from "./platformClient.ts";
 
@@ -20,7 +21,8 @@ export type SyncEventType =
   | { type: "file-progress"; file: ManifestFile; bytes: number }
   | { type: "file-done"; file: ManifestFile; status: SyncStatus; action: "verified" | "downloaded" | "failed"; error?: string }
   | { type: "cleanup"; removed: string[] }
-  | { type: "report"; ok: boolean; error?: string };
+  | { type: "report"; ok: boolean; error?: string }
+  | { type: "transition"; ok: boolean; error?: string };
 
 export interface SyncResult {
   eventId: string;
@@ -142,6 +144,9 @@ export async function syncEvent(
     }
   }
 
+  const transitionError = manifest.transition ? await syncTransition(client, store, eventId, manifest.transition, attempts) : null;
+  if (transitionError) emit({ type: "transition", ok: false, error: transitionError });
+
   const removed = await store.removeObsolete(eventId, manifest);
   if (removed.length) emit({ type: "cleanup", removed });
 
@@ -165,6 +170,39 @@ export async function syncEvent(
     reported,
     files,
   };
+}
+
+/**
+ * The transition video between program items: downloaded (resuming), checked
+ * against its SHA-256 and kept beside the event's files. Not required for
+ * readiness: a missing transition only means no transition is played.
+ */
+async function syncTransition(client: PlatformClient, store: LocalStore, eventId: string, t: ManifestTransition, attempts: number): Promise<string | null> {
+  const finalPath = store.transitionPath(eventId, t);
+  await mkdir(path.dirname(finalPath), { recursive: true });
+  const existing = await statOrNull(finalPath);
+  if (existing?.size === t.sizeBytes) return null; // named by its checksum, verified when downloaded
+  if (existing) await rm(finalPath, { force: true });
+  const partial = `${finalPath}.partial`;
+  let lastError = "unknown error";
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const st = await statOrNull(partial);
+      const resumeFrom = st && st.size < t.sizeBytes ? st.size : 0;
+      if (st && st.size >= t.sizeBytes) await rm(partial, { force: true });
+      await client.download(t.downloadUrl, partial, resumeFrom);
+      const done = await statOrNull(partial);
+      if (done?.size === t.sizeBytes && (await sha256File(partial)) === t.sha256) {
+        await rename(partial, finalPath);
+        return null;
+      }
+      lastError = "checksum mismatch";
+      await rm(partial, { force: true });
+    } catch (err) {
+      lastError = (err as Error).message;
+    }
+  }
+  return `Transition video: ${lastError}`;
 }
 
 async function report(
