@@ -77,7 +77,8 @@ const TABS: Tab[] = ["live", "files", "presentation", "devices", "people", "upda
 const PRE_TABS: Tab[] = ["checklist", "files", "details"];
 const POST_TABS: Tab[] = ["report", "activity"];
 type Phase = "pre" | "live" | "post" | "side";
-const phaseOf = (t: Tab): Phase => (t === "live" ? "live" : PRE_TABS.includes(t) ? "pre" : POST_TABS.includes(t) ? "post" : "side");
+const LIVE_TABS: Tab[] = ["live", "presentation"];
+const phaseOf = (t: Tab): Phase => (LIVE_TABS.includes(t) ? "live" : PRE_TABS.includes(t) ? "pre" : POST_TABS.includes(t) ? "post" : "side");
 /** Default view: Live when the event is about to run or running, Post-event once it is over, Pre-event before. */
 const defaultTabFor = (status: EventStatus): Tab =>
   status === "ready" || status === "live" ? "live" : status === "completed" || status === "archived" ? "report" : "checklist";
@@ -89,7 +90,7 @@ const TAB_LABELS: Record<Tab, string> = {
   details: "Details",
   report: "Report",
   activity: "Activity",
-  presentation: "Presentation",
+  presentation: "Event",
   devices: "Devices",
   people: "People",
   updates: "Updates",
@@ -796,26 +797,30 @@ function EventSideNav({
         </Link>
       </div>
 
-      <div className="nav-group">
-        {phaseLink("pre", "checklist", <ClipboardList />)}
-        <div className="phase-items">
-          {item("checklist", <CheckSquare />)}
-          {item("files", <Files />)}
-          {item("details", <Settings2 />)}
+      <div className="phase-stack">
+        <div className="nav-group">
+          {phaseLink("pre", "checklist", <ClipboardList />)}
+          <div className="phase-items">
+            {item("checklist", <CheckSquare />)}
+            {item("files", <Files />)}
+            {item("details", <Settings2 />)}
+          </div>
         </div>
-      </div>
-      <div className="nav-group">{phaseLink("live", "live", <Radio />, online ? <span className="tab-live" title="A presentation computer is online" /> : null)}</div>
-      <div className="nav-group">
-        {phaseLink("post", "report", <NotebookPen />)}
-        <div className="phase-items">
-          {item("report", <NotebookPen />)}
-          {item("activity", <Activity />)}
+        <div className="nav-group">
+          {phaseLink("live", "live", <Radio />, online ? <span className="tab-live" title="A presentation computer is online" /> : null)}
+          <div className="phase-items">{item("presentation", <MonitorPlay />)}</div>
+        </div>
+        <div className="nav-group">
+          {phaseLink("post", "report", <NotebookPen />)}
+          <div className="phase-items">
+            {item("report", <NotebookPen />)}
+            {item("activity", <Activity />)}
+          </div>
         </div>
       </div>
 
       <div className="nav-group">
         <span className="group-label eyebrow">Event</span>
-        {item("presentation", <MonitorPlay />, online ? <span className="tab-live" title="A presentation computer is online" /> : null)}
         {item("devices", <MonitorSmartphone />)}
         {item("people", <UsersRound />)}
         {item("updates", <Megaphone />)}

@@ -63,17 +63,21 @@
 .status-actions { display: grid; gap: 4px; }
 .nav-group { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
 .group-label { padding: 10px 10px 4px; color: var(--muted); }
+/* The three phases as one segmented group; the active phase fills with brand teal */
+.phase-stack { display: flex; flex-direction: column; margin-top: 8px; border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; background: var(--bg); }
+.phase-stack .nav-group { margin-top: 0; gap: 0; }
+.phase-stack .nav-group + .nav-group { border-top: 1px solid var(--border); }
 .phase-link {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 12px 14px;
-  border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--bg);
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 12px 14px;
   font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; color: var(--text); text-decoration: none;
 }
 .phase-link svg.lucide { width: 21px; height: 21px; color: var(--accent-text); }
-.phase-link:hover { border-color: var(--accent); text-decoration: none; }
-.phase-link.active { background: var(--ink); border-color: var(--ink); color: #fff; box-shadow: var(--shadow-sm); }
-.phase-link.active svg.lucide { color: var(--teal); }
+.phase-link:hover { background: var(--surface-2); text-decoration: none; }
+.phase-link.active { background: var(--teal); color: var(--ink); }
+.phase-link.active svg.lucide { color: var(--ink); }
 .phase-link .tab-live { margin-left: auto; }
-.phase-items { display: flex; flex-direction: column; gap: 2px; padding: 6px 0 2px 16px; }
+.phase-items { display: flex; flex-direction: column; gap: 2px; }
+.phase-stack .phase-items { background: var(--surface); padding: 6px 8px 8px 22px; }
 .nav-item {
   display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 7px 10px;
   border-radius: var(--r); color: var(--text-2); font-weight: 500; text-decoration: none; font-size: var(--text-sm);
@@ -115,7 +119,7 @@
   .event-nav .back-link, .event-id .meta-line, .group-label { display: none; }
   .event-id { flex-direction: row; align-items: center; padding: 0 6px 0 0; flex: 0 0 auto; }
   .event-name { font-size: var(--text-base); white-space: nowrap; }
-  .nav-group, .phase-items { display: contents; }
+  .nav-group, .phase-items, .phase-stack { display: contents; }
   .phase-link { flex: 0 0 auto; width: auto; min-height: 38px; padding: 6px 12px; font-size: var(--text-sm); }
   .nav-item { flex: 0 0 auto; }
   .app.nav-open .scrim { display: block; position: fixed; inset: 0; z-index: 29; background: var(--overlay); }
