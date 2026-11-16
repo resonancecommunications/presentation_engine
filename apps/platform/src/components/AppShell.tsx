@@ -76,9 +76,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const link = (href: string, label: string, icon: React.ReactNode) => (
-    <Link href={href} className={pathname.startsWith(href) ? "active" : ""}>
+    <Link href={href} className={pathname.startsWith(href) ? "active" : ""} title={label}>
       {icon}
-      {label}
+      <span className="label">{label}</span>
     </Link>
   );
 

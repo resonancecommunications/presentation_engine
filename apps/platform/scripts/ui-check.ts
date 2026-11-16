@@ -35,18 +35,10 @@ async function until<T>(fn: () => T | Promise<T>, what: string, timeoutMs = 30_0
   }
 }
 
-/** Opens a view of the event workspace: phase tabs, their sub-tabs, or the event side nav. */
+/** Opens a view of the event from its side nav (phases and their pages, then the event's other views). */
 async function openView(p: Page, name: string) {
-  if (name === "Program" || name === "Live") return p.getByRole("tablist", { name: "Event phase" }).getByRole("tab", { name: /Live/ }).click();
-  if (["Checklist", "Files", "Details"].includes(name)) {
-    await p.getByRole("tab", { name: "Pre-event" }).click();
-    return p.getByRole("tab", { name: new RegExp(name) }).click();
-  }
-  if (["Report", "Activity"].includes(name)) {
-    await p.getByRole("tab", { name: "Post-event" }).click();
-    return p.getByRole("tab", { name: new RegExp(name) }).click();
-  }
-  return p.getByTestId("event-nav").getByRole("link", { name: new RegExp(name) }).click();
+  const label = name === "Program" ? "Live" : name;
+  return p.getByTestId("event-nav").getByRole("link", { name: new RegExp(`^${label}`) }).first().click();
 }
 
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--autoplay-policy=no-user-gesture-required"] });
@@ -71,7 +63,7 @@ try {
   await page.getByLabel(/^Ends/).fill(local(new Date(Date.now() + 3 * 3600000)));
   await page.getByLabel("Venue").fill("Main Hall");
   await page.getByRole("button", { name: "Create event" }).click();
-  await page.getByRole("heading", { name: title }).waitFor();
+  await page.getByTestId("event-nav").getByText(title).waitFor();
   const eventId = page.url().split("/").pop()!;
   step(`created event ${eventId}`);
 
