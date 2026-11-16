@@ -110,7 +110,7 @@ _Last updated: 2026-11-14 (session 6)_
       controllers (unpair), viewers and their notification devices (remove)
 - [x] Leave an event from the desktop app; administrators remove a computer from an event (Devices tab);
       the computer deletes that event's files and goes back to "Join an event"
-- [x] Transition video between program items: default (Admin → Branding), event's own, or off;
+- [x] Transition video between program items: each event's own (Files: Custom / Off);
       synced to presentation computers, played when the item changes on a screen
 
 ## Fixes after session 6

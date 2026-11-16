@@ -215,8 +215,8 @@ file of another item on a tablet), the screen first plays the event's
 transition video, while the next file opens underneath. It then shows the file
 and starts it if it is a video or audio.
 
-- **Which video:** administrators upload a default under **Admin → Branding**.
-  An event can use its own video or turn transitions off (event → **Files**).
+- **Which video:** each event has its own. An administrator uploads it on the
+  event's **Files** page, which turns **Custom** on; **Off** stops it playing.
 - **Downloads:** the computer downloads the video with the event's files. If it
   isn't there yet, nothing plays and the file simply opens.
 - **When it doesn't play:** another file of the same item, a file opened from

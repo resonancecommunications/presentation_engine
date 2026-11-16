@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
-import { CalendarDays, Clapperboard, LogOut, Menu as MenuIcon, MonitorSmartphone, Users } from "lucide-react";
+import { CalendarDays, LogOut, Menu as MenuIcon, MonitorSmartphone, Users } from "lucide-react";
 import { USER_ROLE_LABELS } from "@resonance/shared";
 import { api, ApiError } from "@/lib/api";
 import type { Me } from "@/lib/types";
@@ -112,7 +112,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <div className="nav-label eyebrow">Administration</div>
                 {link("/admin/users", "Users", <Users />)}
                 {link("/admin/devices", "Devices", <MonitorSmartphone />)}
-                {link("/admin/branding", "Branding", <Clapperboard />)}
               </>
             )}
           </nav>

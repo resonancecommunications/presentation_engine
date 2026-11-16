@@ -237,15 +237,14 @@ interface JoinStatus {
  * Coordinators see whether joining is open, never the PIN.
  */
 interface EventTransition {
-  mode: "default" | "custom" | "off";
+  mode: "custom" | "off";
   own: TransitionVideoInfo | null;
-  default: TransitionVideoInfo | null;
 }
 
 /**
- * The transition video played on screen when the program moves to another
- * item: the default (Admin → Branding), this event's own video (administrators
- * upload it) or none.
+ * The event's transition video, played on screen when the program moves to
+ * another item: Custom (the event's own video) or Off. Administrators upload,
+ * replace and remove the video; uploading turns Custom on.
  */
 export function TransitionCard({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
   const me = useMe();
@@ -275,10 +274,9 @@ export function TransitionCard({ eventId, readOnly, onError }: { eventId: string
   }
 
   if (!t) return null;
-  const options: { mode: EventTransition["mode"]; label: string; hint: string; disabled?: boolean }[] = [
-    { mode: "default", label: "Default", hint: t.default ? t.default.originalName : "No default uploaded yet (Admin → Branding)" },
-    { mode: "custom", label: "This event's own", hint: t.own ? t.own.originalName : admin ? "Upload a video below" : "An administrator uploads it", disabled: !t.own || !admin },
-    { mode: "off", label: "Off", hint: "No transition between items" },
+  const options: { mode: EventTransition["mode"]; label: string; disabled?: boolean }[] = [
+    { mode: "custom", label: "Custom", disabled: !t.own },
+    { mode: "off", label: "Off" },
   ];
   return (
     <section className="card stack" data-testid="transition-card">
@@ -286,32 +284,19 @@ export function TransitionCard({ eventId, readOnly, onError }: { eventId: string
         <h3>
           <Clapperboard className="card-title-icon" /> Transition between items
         </h3>
-        <div className="seg-chips" role="radiogroup" aria-label="Transition video">
+        <div className="radio-row" role="radiogroup" aria-label="Transition video">
           {options.map((o) => (
-            <button
-              key={o.mode}
-              type="button"
-              role="radio"
-              aria-checked={t.mode === o.mode}
-              disabled={readOnly || busy || o.disabled}
-              title={o.hint}
-              onClick={() => t.mode !== o.mode && void setMode(o.mode)}
-            >
+            <label key={o.mode} className="radio-inline" title={o.disabled ? "Upload the event's transition video first" : undefined}>
+              <input type="radio" name={`transition-${eventId}`} checked={t.mode === o.mode} disabled={readOnly || busy || o.disabled} onChange={() => void setMode(o.mode)} />
               {o.label}
-            </button>
+            </label>
           ))}
         </div>
       </div>
       <p className="muted small" style={{ margin: 0 }}>
         Plays full screen on the presentation computer when the program moves to another item, while the next file opens underneath.
       </p>
-      {t.mode === "default" &&
-        (t.default ? (
-          <TransitionVideo video={t.default} previewUrl={`/api/transitions/${t.default.id}/content`} uploadUrl="" canEdit={false} onUploaded={load} onRemove={async () => {}} onError={onError} variant="row" badge="Default" />
-        ) : (
-          <span className="muted small">No default video yet: an administrator uploads one under Branding.</span>
-        ))}
-      {(t.mode === "custom" || (admin && !readOnly && !t.own)) && (
+      {(t.own || (admin && !readOnly)) && (
         <TransitionVideo
           video={t.own}
           previewUrl={t.own ? `/api/transitions/${t.own.id}/content` : null}
@@ -322,10 +307,9 @@ export function TransitionCard({ eventId, readOnly, onError }: { eventId: string
             setT((await api<{ transition: EventTransition }>(`/api/events/${eventId}/transition`, { method: "DELETE" })).transition);
           }}
           onError={onError}
-          variant="row"
-          badge="This event's own"
         />
       )}
+      {!t.own && !admin && <span className="muted small">No transition video yet: an administrator uploads one.</span>}
     </section>
   );
 }

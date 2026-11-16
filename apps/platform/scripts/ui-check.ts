@@ -345,22 +345,24 @@ try {
   step("important update from the coordinator shows as a banner on the viewer's phone");
   await viewerCtx.close();
 
-  // ---- transition video: the default uploaded in Admin → Branding reaches the presentation computer
-  await page.goto(`${BASE}/admin/branding`);
-  const sting = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.alloc(2048, 3)]);
-  await page.getByTestId("transition-video").locator('input[type="file"]').setInputFiles({ name: "sting.mp4", mimeType: "video/mp4", buffer: sting });
-  await page.getByText(/sting\.mp4 ·/).waitFor();
-  await until(() => existsSync(path.join(dataDir, "Events", eventId, "_transition")) && readdirSync(path.join(dataDir, "Events", eventId, "_transition")).some((n) => n.endsWith(".mp4")), "transition video synced to the presentation computer", 60_000);
-  await page.goto(`${BASE}/events/${eventId}`);
+  // ---- transition video: the event's own, uploaded on Files, reaches the presentation computer
   await openView(page, "Files");
-  await page.getByTestId("transition-card").getByText("sting.mp4").waitFor();
+  const tcard = page.getByTestId("transition-card");
+  if (!(await tcard.getByRole("radio", { name: "Off" }).isChecked())) throw new Error("transitions should be off before a video is uploaded");
+  if (!(await tcard.getByRole("radio", { name: "Custom" }).isDisabled())) throw new Error("Custom should wait for a video");
+  const sting = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.alloc(2048, 3)]);
+  await tcard.getByTestId("transition-video").locator('input[type="file"]').setInputFiles({ name: "sting.mp4", mimeType: "video/mp4", buffer: sting });
+  await tcard.getByText("sting.mp4").waitFor();
+  await until(async () => tcard.getByRole("radio", { name: "Custom" }).isChecked(), "Custom selected after the upload");
+  await until(() => existsSync(path.join(dataDir, "Events", eventId, "_transition")) && readdirSync(path.join(dataDir, "Events", eventId, "_transition")).some((n) => n.endsWith(".mp4")), "transition video synced to the presentation computer", 60_000);
   // the filter shows one kind of file
   const filter = page.getByTestId("file-filter");
+  const fileList = page.locator(".file-list").last();
   await filter.getByRole("button", { name: /^Document/ }).click();
-  const docCount = await page.locator(".file-list > *").count();
+  const docCount = await fileList.locator("> *").count();
   await filter.getByRole("button", { name: /^All/ }).click();
-  if (docCount < 1 || docCount >= (await page.locator(".file-list > *").count())) throw new Error("the Document filter did not narrow the list");
-  step("default transition uploaded in Branding; the presentation computer downloaded it; the Files page shows it; the file filter narrows the list");
+  if (docCount < 1 || docCount >= (await fileList.locator("> *").count())) throw new Error("the Document filter did not narrow the list");
+  step("transition video uploaded on Files (Custom turns on); the presentation computer downloaded it; the file filter narrows the list");
 
   // ---- Devices tab (administrators): the computer, the tablet paired with it, the viewer
   await receiver.scheduler.heartbeat(); // fresh list of paired tablets

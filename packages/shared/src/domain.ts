@@ -15,8 +15,8 @@ export const isStaff = (role: UserRole) => role === "admin" || role === "coordin
 /** Suggested contact roles (free text). */
 export const CONTACT_ROLE_SUGGESTIONS = ["Event manager", "Stage manager", "AV technician", "Client", "Speaker", "Venue contact", "Security", "Catering"] as const;
 
-/** How an event uses the transition video between program items. */
-export const TRANSITION_MODES = ["default", "custom", "off"] as const;
+/** Whether an event plays its own transition video between program items. */
+export const TRANSITION_MODES = ["custom", "off"] as const;
 export type TransitionMode = (typeof TRANSITION_MODES)[number];
 
 export const EVENT_STATUSES = [

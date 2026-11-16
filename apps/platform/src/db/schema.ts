@@ -90,8 +90,8 @@ export const events = pgTable(
      */
     viewerInvite: text("viewer_invite"),
     viewerInviteOpenedAt: ts("viewer_invite_opened_at"),
-    /** Transition video between program items: the default one, the event's own, or none. */
-    transitionMode: transitionMode("transition_mode").notNull().default("default"),
+    /** Transition video between program items: the event's own (custom) or none. */
+    transitionMode: transitionMode("transition_mode").notNull().default("off"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     /** Optimistic concurrency / sync version. Incremented on every change. */
     version: integer("version").notNull().default(1),
@@ -407,7 +407,7 @@ export const pushSubscriptions = pgTable(
   (t) => [uniqueIndex("push_subscriptions_endpoint_idx").on(t.endpoint), index("push_subscriptions_user_idx").on(t.userId)],
 );
 
-/** Transition videos: the global default (event_id null) and events' own. */
+/** Each event's own transition video (event_id is always set). */
 export const transitionVideos = pgTable(
   "transition_videos",
   {

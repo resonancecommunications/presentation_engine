@@ -7,15 +7,15 @@ import { getEventTransitionInfo, removeTransition, setTransitionMode, uploadTran
 type P = { id: string };
 const id = (p: P) => z.uuid().parse(p.id);
 
-/** The event's transition between items: mode, its own video and the default. */
+/** The event's transition between items: whether it plays (custom / off) and its video. */
 export const GET = route<P>("user", async ({ db, params }) => ({ transition: await getEventTransitionInfo(db, id(params)) }));
 
-/** Choose the default, the event's own video (administrators) or none. */
+/** Custom (the event's own video) or off. */
 export const PATCH = route<P>("user", async ({ req, db, params, user }) => ({
   transition: await setTransitionMode(db, user, id(params), (await body(req, z.object({ mode: z.enum(TRANSITION_MODES) }))).mode),
 }));
 
-/** Administrators upload the event's own video (and switch the event to it). Body: raw bytes, ?filename= */
+/** Administrators upload the event's video (and turn Custom on). Body: raw bytes, ?filename= */
 export const PUT = route<P>("admin", async ({ req, db, params, user }) => {
   await uploadTransition(db, user, id(params), uploadInput(req));
   return json({ transition: await getEventTransitionInfo(db, id(params)) }, { status: 201 });

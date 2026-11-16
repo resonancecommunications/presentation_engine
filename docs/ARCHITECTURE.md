@@ -587,11 +587,13 @@ get a **viewer** account.
 
 ### ADR-35 Transition video between program items
 
-- **Scope:** administrators upload a default (`transition_videos.event_id` null,
-  Admin → Branding) and, optionally, an event's own. `events.transition_mode`
-  is `default`, `custom` or `off`. Coordinators can switch between default and
-  off; the event's own video is the administrator's choice. MP4, MOV or WebM,
-  up to 200 MB, validated like uploads.
+- **Scope:** each event has its own video (`transition_videos.event_id`),
+  uploaded by an administrator on the event's Files page. There is no global
+  default (removed in migration 0008: events that used it switch to their own
+  video if they have one, otherwise off). `events.transition_mode` is `custom`
+  (play it) or `off`; uploading sets `custom`, removing sets `off`, and
+  `custom` needs a video. MP4, MOV or WebM, up to 200 MB, validated like
+  uploads.
 - **Delivery:** the manifest gets an optional `transition` (id, type, size,
   SHA-256, URL). It is part of the revision, so replacing it re-syncs
   computers, and older receivers ignore it. A computer may download it only

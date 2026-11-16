@@ -171,12 +171,10 @@
   background: var(--surface); color: var(--text-2); border-color: var(--border);
 }
 .filter-chips button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
-/* Compact single-choice chips (one row) */
-.transition-head { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
-.seg-chips { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; }
-.seg-chips button { min-height: 30px; padding: 3px 12px; border: 0; border-radius: 999px; background: transparent; color: var(--text-2); font-size: var(--text-sm); font-weight: 500; }
-.seg-chips button[aria-checked="true"] { background: var(--ink); color: #fff; }
-.seg-chips button:disabled:not([aria-checked="true"]) { opacity: 0.45; }
+.radio-row { display: inline-flex; gap: 18px; align-items: center; }
+.radio-inline { display: inline-flex; flex-direction: row; align-items: center; gap: 7px; font-size: var(--text-sm); font-weight: 500; color: var(--text); cursor: pointer; }
+.radio-inline input { margin: 0; width: 16px; height: 16px; accent-color: var(--ink); }
+.radio-inline:has(input:disabled) { color: var(--muted); cursor: not-allowed; }
 .filter-chips .chip-count { margin-left: 4px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; opacity: 0.7; }
 [data-testid="file-filter"] { flex-wrap: wrap; }
 

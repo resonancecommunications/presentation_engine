@@ -1,17 +1,17 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Clapperboard, Download, RefreshCw, Trash2, Upload } from "lucide-react";
+import { Download, RefreshCw, Trash2, Upload } from "lucide-react";
 import { confirmDialog, Menu } from "@/components/ui";
 import { FileIcon } from "@/components/fileIcons";
 import { errorMessage } from "@/lib/api";
-import { fmtBytes, fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtBytes, fmtDateTime } from "@/lib/format";
 import type { TransitionVideoInfo } from "@/lib/types";
 import { uploadFile } from "@/lib/upload";
 
 /**
- * One transition video: preview, upload / replace (with progress) and remove.
- * Used for the default (Admin → Branding) and for an event's own video.
+ * An event's transition video, shown like an uploaded file (no preview):
+ * upload, replace (with progress), download and remove.
  */
 export function TransitionVideo({
   video,
@@ -21,7 +21,6 @@ export function TransitionVideo({
   onRemove,
   canEdit,
   onError,
-  variant = "preview",
   badge,
 }: {
   video: TransitionVideoInfo | null;
@@ -31,9 +30,7 @@ export function TransitionVideo({
   onRemove: () => Promise<void>;
   canEdit: boolean;
   onError: (m: string) => void;
-  /** "row": like an uploaded file in the Files list (no preview). "preview": with a player (Branding). */
-  variant?: "preview" | "row";
-  /** Row variant: what this video is (e.g. "Default", "This event's own"). */
+  /** An extra tag beside the name. */
   badge?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -76,8 +73,7 @@ export function TransitionVideo({
     <input ref={input} type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm" hidden onChange={(e) => void pick(e.target.files?.[0])} />
   );
 
-  if (variant === "row") {
-    return (
+  return (
       <div className="stack-sm" data-testid="transition-video">
         {video ? (
           <div className="file-list">
@@ -123,7 +119,7 @@ export function TransitionVideo({
               {fileInput}
               <button className="btn-sm" disabled={progress !== null} onClick={() => input.current?.click()}>
                 <Upload />
-                {progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : "Upload this event's own video"}
+                {progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : "Upload a transition video"}
               </button>
             </div>
           )
@@ -131,39 +127,4 @@ export function TransitionVideo({
         {longWarning && <div className="notice small">{longWarning}</div>}
       </div>
     );
-  }
-
-  return (
-    <div className="stack" data-testid="transition-video">
-      {video && previewUrl ? (
-        <div className="stack-sm">
-          <video className="transition-preview" src={previewUrl} controls muted playsInline preload="metadata" />
-          <span className="muted small">
-            {video.originalName} · {fmtBytes(video.sizeBytes)} · uploaded {fmtDate(video.createdAt)}
-          </span>
-        </div>
-      ) : (
-        <div className="row muted small">
-          <Clapperboard />
-          No video uploaded.
-        </div>
-      )}
-      {longWarning && <div className="notice small">{longWarning}</div>}
-      {canEdit && (
-        <div className="row">
-          <input ref={input} type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm" hidden onChange={(e) => void pick(e.target.files?.[0])} />
-          <button className="btn-sm" disabled={progress !== null} onClick={() => input.current?.click()}>
-            <Upload />
-            {progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : video ? "Replace video" : "Upload video"}
-          </button>
-          {video && (
-            <button className="btn-sm btn-ghost" disabled={progress !== null} onClick={() => void remove()}>
-              <Trash2 />
-              Remove
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
