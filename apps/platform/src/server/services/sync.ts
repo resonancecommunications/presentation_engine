@@ -14,7 +14,7 @@ import type { SessionUser } from "@/server/auth/session";
 import { logActivity } from "./activity";
 import { updateChecklistItem } from "./checklist";
 import { assertEditable, changeEventStatus, getEvent } from "./events";
-import { setItemStatus } from "./programItems";
+import { setItemStatus, assertRunsTheShow } from "./programItems";
 
 
 /**
@@ -91,6 +91,7 @@ async function applyOne(db: Db, user: SessionUser, op: SyncOp, at: Date, timeZon
   const offline = { offline: true, occurredAt: at.toISOString() };
   switch (op.kind) {
     case "item.status": {
+      assertRunsTheShow(user);
       const event = await getEvent(db, op.eventId);
       assertEditable(event);
       const [item] = await db.select().from(programItems).where(and(eq(programItems.id, op.itemId), eq(programItems.eventId, op.eventId)));

@@ -9,7 +9,7 @@ import {
 } from "@resonance/shared";
 import type { Db, DbOrTx } from "@/db/client";
 import { programItems, type ProgramItem } from "@/db/schema";
-import { conflict, invalidState, notFound } from "@/server/errors";
+import { conflict, forbidden, invalidState, notFound } from "@/server/errors";
 import type { SessionUser } from "@/server/auth/session";
 import { logActivity } from "./activity";
 import { notifyReceivers } from "./notify";
@@ -158,6 +158,11 @@ async function reorderItemsUnnotified(db: Db, user: SessionUser, eventId: string
  * Live status change. Not version-checked: during an event the latest tap
  * wins, and the activity log keeps the full history.
  */
+/** Running the program (start, complete, delay, skip) is the coordinators' job, never the administrator's. */
+export function assertRunsTheShow(user: SessionUser): void {
+  if (user.role === "admin") throw forbidden("Only coordinators start, complete, delay or skip program items");
+}
+
 export async function setItemStatus(
   db: Db,
   user: SessionUser,
@@ -168,6 +173,7 @@ export async function setItemStatus(
   at: Date = new Date(),
   details: Record<string, unknown> = {},
 ) {
+  assertRunsTheShow(user);
   const event = await getEvent(db, eventId);
   assertEditable(event);
   const item = await getItem(db, eventId, itemId);

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, CirclePause, Globe, ListOrdered, Paperclip, Pencil, Play, Plus, SkipForward, StickyNote, Trash2, Upload, X, AlertCircle } from "lucide-react";
 import { ACCEPTED_EXTENSIONS } from "@resonance/shared";
 import { confirmDialog, Menu } from "@/components/ui";
-import { TopbarActions } from "@/components/AppShell";
+import { TopbarActions, useMe } from "@/components/AppShell";
 import { uploadFile } from "@/lib/upload";
 import { AddLinkDialog } from "./AddLinkDialog";
 import { FileIcon } from "@/components/fileIcons";
@@ -159,6 +159,8 @@ function ItemCard({
   onError: (msg: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // Start / complete / delay / skip are the coordinators' (administrators set the program up, they don't run it).
+  const runsTheShow = useMe()?.role !== "admin";
   const [filesBusy, setFilesBusy] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const uploadRef = useRef<HTMLInputElement>(null);
@@ -274,7 +276,7 @@ function ItemCard({
         </div>
         {!readOnly && (
           <div className="item-actions">
-            {actions.map((a) => (
+            {runsTheShow && actions.map((a) => (
               <button key={a.label} className={`btn-sm ${a.cls}`} disabled={busy} onClick={() => onStatus(a.to)}>
                 {a.icon}
                 {a.label}

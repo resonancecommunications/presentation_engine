@@ -55,6 +55,21 @@ try {
   await page.getByRole("heading", { name: "Events" }).waitFor();
   step("signed in");
 
+  // A coordinator runs the show (administrators set events up but don't start or complete items).
+  const coordEmail = `coordinator-${Date.now().toString(36)}@example.com`;
+  const created = await page.evaluate(
+    async (b) => (await fetch("/api/users", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) })).status,
+    { name: "Cora Coordinator", email: coordEmail, password: "coordinator-pass-1", role: "coordinator" },
+  );
+  if (created !== 201) throw new Error(`could not create the coordinator (${created})`);
+  const coordCtx = await browser.newContext({ viewport: { width: 1180, height: 900 } });
+  const coord = await coordCtx.newPage();
+  await coord.goto(`${BASE}/login`);
+  await coord.getByLabel("Email").fill(coordEmail);
+  await coord.getByLabel("Password").fill("coordinator-pass-1");
+  await coord.getByRole("button", { name: "Sign in" }).click();
+  await coord.getByRole("heading", { name: "Events" }).waitFor();
+
   // ---- create event (started 10 minutes ago, so the timeline is live)
   const title = `UI check ${new Date().toLocaleTimeString()}`;
   await page.getByRole("link", { name: "New event" }).first().click();
@@ -186,7 +201,10 @@ try {
   // The event is still Draft: the dashboard must say so.
   await page.getByTestId("not-ready-warning").getByText("This event is not marked Ready").waitFor();
   step("dashboard warns that the event is not marked Ready");
-  await page.getByRole("button", { name: /Start: Opening/ }).click();
+  // administrators see no Start / Complete; the coordinator does
+  if (await page.getByRole("button", { name: /Start: Opening/ }).count()) throw new Error("an administrator should not be able to start items");
+  await coord.goto(`${BASE}/events/${eventId}?tab=live`);
+  await coord.getByRole("button", { name: /Start: Opening/ }).click();
   await until(() => receiver!.state.current?.category === "presentation" && receiver!.state.current.page === 1, "deck on display");
   await display.locator(".pptx-wrap", { hasText: "Slide 1" }).waitFor();
   step("Start → item running and its deck is on the display (relayed)");
@@ -227,7 +245,7 @@ try {
   await display.locator("#timer.hidden").waitFor({ state: "attached" });
   step("stage timer set, started, shown and hidden from the dashboard");
 
-  await page.getByRole("button", { name: /Complete & start next: Keynote/ }).click();
+  await coord.getByRole("button", { name: /Complete & start next: Keynote/ }).click();
   await until(() => receiver!.state.current?.category === "document", "agenda on display");
   step("Complete & start next → Keynote running, its PDF shown");
 

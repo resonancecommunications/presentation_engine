@@ -105,6 +105,8 @@ _Last updated: 2026-11-14 (session 6)_
       Download PDF, Assign computer, Add contact); Files takes dropped files anywhere on the page
 - [x] Program items: Add file menu on each item (event files, Add web link…, Upload a file…) and
       removable file chips; web links are added there, not on Files; Reopen and Reset removed
+- [x] Running the program (start, complete, delay, skip) is for coordinators only: administrators
+      don't see those controls, and the platform refuses them (also through offline sync)
 - [x] Event workspace: one event side nav (event name and status, then Pre-event — checklist, files,
       details — Live, Post-event — report, activity — as the big entries, and the event's Presentation,
       Devices, People, Updates, Status); Devices holds joining and each computer's status and live control;

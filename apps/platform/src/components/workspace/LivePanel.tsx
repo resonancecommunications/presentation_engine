@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { applyTimer, FILE_CATEGORY_LABELS, formatTimer, TIMER_CORNERS, timerRemainingMs, type Command, type FileCategory, type TimerCorner, type TimelineSummary, type TimerState } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
+import { useMe } from "@/components/AppShell";
 import { fmtDelta, fmtTime } from "@/lib/format";
 import { presentCommand } from "@/lib/presenter";
 import type { ChecklistRow, EventDeviceRow, EventRow, FileRow, ItemRow } from "@/lib/types";
@@ -152,6 +153,9 @@ export function LivePanel({
       autoplay: f.category === "video" || f.category === "audio",
     });
 
+  // Start / complete are the coordinators' (administrators don't run the program).
+  const runsTheShow = useMe()?.role !== "admin";
+
   async function startItem(item: ItemRow) {
     await run(`start:${item.id}`, async () => {
       // Offline-capable: recorded with the tap time; the dashboard updates immediately.
@@ -255,7 +259,8 @@ export function LivePanel({
             ) : (
               <div className="muted">{next ? "Nothing is running yet." : "The program has finished."}</div>
             )}
-            {!readOnly && (
+            {!readOnly && !runsTheShow && <span className="muted small">The event's coordinators start and complete program items.</span>}
+            {!readOnly && runsTheShow && (
               <div className="stack-sm">
                 {next ? (
                   <button className="btn-primary btn-lg btn-block" disabled={busy !== null} onClick={() => void startItem(next)}>

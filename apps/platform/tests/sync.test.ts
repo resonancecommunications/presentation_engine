@@ -159,3 +159,19 @@ describe("offline sync", () => {
     expect((await ws()).items[0].status).toBe("pending");
   });
 });
+
+describe("running the program", () => {
+  it("is for coordinators: an administrator cannot start, complete, delay or skip items", async () => {
+    const admin = (await createUserAndLogin(db, "admin")).cookie;
+    const direct = await call(setItemStatus, { body: { status: "in_progress" }, params: { id: eventId, itemId: a.id }, cookie: admin });
+    expect(direct.status).toBe(403);
+    expect(direct.data.error.message).toMatch(/Only coordinators/);
+
+    const res = await send([op({ kind: "item.status", itemId: a.id, status: "skipped", occurredAt: T(5) })], admin);
+    expect(res.data.results[0]).toMatchObject({ status: "rejected" });
+    expect((await ws()).items.find((i: { id: string }) => i.id === a.id).status).toBe("pending");
+
+    // the coordinator can
+    expect((await call(setItemStatus, { body: { status: "in_progress" }, params: { id: eventId, itemId: a.id }, cookie })).status).toBe(200);
+  });
+});
