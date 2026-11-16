@@ -41,7 +41,7 @@ From the repository root, `pnpm receiver:app` does the same.
 
 ## 3. Join an event (no terminal, no token)
 
-1. **Administrator, on the platform:** open the event → **Presentation** tab →
+1. **Administrator, on the platform:** open the event → **Devices** page →
    **Join from the desktop app** → **Open joining**. A 6-digit **event PIN**
    appears. Only administrators see it; give it to the technician.
 2. **On the presentation computer:** the operator console shows **Join an
@@ -174,7 +174,7 @@ window (the display window hides its menu).
    `http://192.168.1.20:7420/control`, and enter the PIN. The tablet stays
    paired after that.
 
-**From the platform** (event → **Presentation** tab, while the presentation
+**From the platform** (event → **Devices** page, while the presentation
 computer is online):
 
 - **Open live control** opens the controls in this browser, already paired:
@@ -359,11 +359,11 @@ Files you add to these folders by hand are never deleted by a sync.
 | --- | --- |
 | "Electron failed to install correctly" | `node node_modules/electron/install.js` in `apps/receiver` |
 | The app opens without platform data ("running offline") | Check the network. If the event is no longer listed under **System → This computer**, use **Join another event** with a fresh PIN from the administrator |
-| **Join an event** lists nothing | The administrator must open joining in the event's Presentation tab. The platform server must be on the same network (or online), and the network must allow Bonjour/mDNS. Otherwise use **Enter the platform address** |
+| **Join an event** lists nothing | The administrator must open joining in the event's Devices page. The platform server must be on the same network (or online), and the network must allow Bonjour/mDNS. Otherwise use **Enter the platform address** |
 | "Wrong PIN" or "Joining is closed" | Ask the administrator for the current PIN. After 20 wrong PINs, joining closes until they make a new PIN |
 | The tablet cannot open the live control page | Same Wi-Fi as the computer? Client/AP isolation off on the router? Firewall prompt allowed? |
 | Display window on the laptop instead of the projector | Set the display to extend, not mirror; unplug and replug the cable |
-| An event or file is missing on the computer | Check the event's Presentation tab: is the computer assigned? Then press **Sync now** (System view). If it still fails, read "Last sync problem" in the operator console |
+| An event or file is missing on the computer | Check the event's Devices page: is the computer assigned? Then press **Sync now** (System view). If it still fails, read "Last sync problem" in the operator console |
 | The timer is running but not on the projector | Press **Show on projector** in the Stage timer card. Live websites cover it: close the website or use the full-screen timer once it is closed |
 | The projector looks stuck | Menu → Receiver → Reload display window (⌘⇧R / Ctrl+Shift+R), then reopen the file |
 | "Port already in use" | Another copy is running. Close it, or start with a different `RESONANCE_PORT` |

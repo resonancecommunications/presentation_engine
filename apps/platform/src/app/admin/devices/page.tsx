@@ -85,7 +85,7 @@ export default function DevicesPage() {
 
   return (
     <div>
-      <PageHeader title="Presentation computers" subtitle="Computers running the Resonance desktop app. They join an event from the app with the event PIN (open joining in the event's Presentation tab); registering one here is only needed for setups without the app." />
+      <PageHeader title="Presentation computers" subtitle="Computers running the Resonance desktop app. They join an event from the app with the event PIN (open joining in the event's Devices page); registering one here is only needed for setups without the app." />
       <div className="stack-lg">
         {error && (
           <div className="error">

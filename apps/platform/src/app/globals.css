@@ -56,11 +56,11 @@
 .event-nav .back-link { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; font-size: var(--text-sm); color: var(--muted); text-decoration: none; align-self: flex-start; }
 .event-nav .back-link:hover { color: var(--text); }
 .event-nav .back-link svg.lucide { width: 16px; height: 16px; }
-.event-id { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 4px 4px; }
+.event-id { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 4px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 .event-name { font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .meta-line { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); color: var(--muted); }
 .meta-line svg.lucide { width: 13px; height: 13px; flex: 0 0 auto; }
-.status-actions { display: grid; gap: 4px; padding: 6px 0 14px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.status-actions { display: grid; gap: 4px; }
 .nav-group { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
 .group-label { padding: 10px 10px 4px; color: var(--muted); }
 .phase-link {
@@ -83,6 +83,14 @@
 .nav-item.active { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 .nav-item.active svg.lucide { color: var(--accent-text); }
 .nav-item .tab-count, .nav-item .tab-live { margin-left: auto; }
+.event-id .badge { text-decoration: none; }
+.status-flow { display: flex; flex-wrap: wrap; gap: 6px 4px; list-style: none; margin: 4px 0 0; padding: 0; }
+.status-flow li { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 10px; border-radius: 999px; font-size: var(--text-sm); color: var(--muted); background: var(--surface-2); }
+.status-flow li .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
+.status-flow li.done { color: var(--text-2); }
+.status-flow li.done .dot { background: var(--ok); }
+.status-flow li.current { background: var(--ink); color: #fff; font-weight: 600; }
+.status-flow li.current .dot { background: var(--teal); }
 .view-head { display: flex; flex-direction: column; gap: 4px; }
 .view-head .eyebrow { color: var(--muted); }
 .view-head h1 { font-size: var(--text-2xl); }
@@ -104,8 +112,6 @@
   .event-nav .back-link, .event-id .meta-line, .group-label { display: none; }
   .event-id { flex-direction: row; align-items: center; padding: 0 6px 0 0; flex: 0 0 auto; }
   .event-name { font-size: var(--text-base); white-space: nowrap; }
-  .status-actions { display: flex; padding: 0; border: 0; margin: 0; flex: 0 0 auto; }
-  .status-actions .btn-block { width: auto; }
   .nav-group, .phase-items { display: contents; }
   .phase-link { flex: 0 0 auto; width: auto; min-height: 38px; padding: 6px 12px; font-size: var(--text-sm); }
   .nav-item { flex: 0 0 auto; }

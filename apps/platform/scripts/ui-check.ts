@@ -102,7 +102,7 @@ try {
 
   // ---- the administrator opens joining; the presentation computer joins from the desktop app with the PIN
   const deviceName = `UI check receiver ${Date.now().toString(36)}`;
-  await openView(page, "Presentation");
+  await openView(page, "Devices");
   const joinCard = page.getByTestId("join-card");
   await joinCard.getByRole("button", { name: "Open joining" }).click();
   const pin = (await joinCard.getByTestId("join-pin").innerText()).trim();
@@ -127,9 +127,9 @@ try {
   await operatorConsole.getByRole("button", { name: "Join", exact: true }).click();
   await until(() => receiver!.state.receiver.joinedEvent?.id === eventId, "the computer joined the event");
   await page.reload();
-  await openView(page, "Presentation");
+  await openView(page, "Devices");
   await page.locator(".item-title", { hasText: deviceName }).waitFor();
-  step("presentation computer joined from the desktop app with the PIN and appears in the Presentation tab");
+  step("presentation computer joined from the desktop app with the PIN and appears in Devices");
   await operatorConsole.close();
 
   // ---- headless display
@@ -236,11 +236,17 @@ try {
   step("Complete & start next → Keynote running, its PDF shown");
 
   // ---- marking the event Ready removes the warning
+  await page.getByTestId("not-ready-warning").getByRole("button", { name: "Open Status" }).click();
+  await page.getByTestId("status-panel").waitFor();
   await page.getByRole("button", { name: "Start preparation" }).click();
-  await page.getByTestId("not-ready-warning").getByText("(status: In preparation)").waitFor();
+  await page.getByTestId("status-panel").locator(".status-flow li.current", { hasText: "In preparation" }).waitFor();
   await page.getByRole("button", { name: "Mark ready" }).click();
-  await page.getByTestId("not-ready-warning").waitFor({ state: "detached" });
-  step("warning disappears once the event is marked Ready");
+  await page.getByTestId("status-panel").locator(".status-flow li.current", { hasText: "Ready" }).waitFor();
+  await shot(page, "4-status");
+  await openView(page, "Live");
+  await page.getByTestId("run-of-show").waitFor();
+  if (await page.getByTestId("not-ready-warning").count()) throw new Error("the not-ready warning is still shown");
+  step("Status page: Start preparation, Mark ready; the Live warning is gone");
 
   // ---- checklist
   await openView(page, "Checklist");

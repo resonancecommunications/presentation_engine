@@ -9,6 +9,7 @@ import {
   CalendarClock,
   CheckSquare,
   ChevronLeft,
+  Flag,
   ChevronRight,
   Clock,
   FileText,
@@ -22,7 +23,6 @@ import {
   NotebookPen,
   Settings2,
   Trash2,
-  UserRound,
   WifiOff,
   Archive,
   ClipboardList,
@@ -72,8 +72,8 @@ const TICK_MS = 15_000;
  * activity). Presentation, Devices, People and Updates are opened from the
  * sidebar (EventNav in AppShell). The view lives in the URL (?tab=…).
  */
-type Tab = "live" | "files" | "presentation" | "devices" | "people" | "updates" | "checklist" | "report" | "details" | "activity";
-const TABS: Tab[] = ["live", "files", "presentation", "devices", "people", "updates", "checklist", "report", "details", "activity"];
+type Tab = "live" | "files" | "presentation" | "devices" | "people" | "updates" | "status" | "checklist" | "report" | "details" | "activity";
+const TABS: Tab[] = ["live", "files", "presentation", "devices", "people", "updates", "status", "checklist", "report", "details", "activity"];
 const PRE_TABS: Tab[] = ["checklist", "files", "details"];
 const POST_TABS: Tab[] = ["report", "activity"];
 type Phase = "pre" | "live" | "post" | "side";
@@ -93,6 +93,7 @@ const TAB_LABELS: Record<Tab, string> = {
   devices: "Devices",
   people: "People",
   updates: "Updates",
+  status: "Status",
 };
 /** Older links (?tab=program) open the Live view, which now holds the program. */
 const normalizeTab = (t: string | null): Tab | null => (t === "program" ? "live" : t && (TABS as string[]).includes(t) ? (t as Tab) : null);
@@ -219,7 +220,7 @@ function StaffWorkspace({ id }: { id: string }) {
     setSubnav(
       <EventSideNav
         event={navEvent}
-        active={(tab === "devices" && !admin ? null : tab) ?? defaultTabFor(navEvent.status)}
+        active={tab ?? defaultTabFor(navEvent.status)}
         admin={admin}
         counts={navCounts}
         unread={feed.unread > 0}
@@ -270,7 +271,7 @@ function StaffWorkspace({ id }: { id: string }) {
   const readOnly = event.status === "archived";
   /** Structure edits (schedule, files, assignments) need the platform. */
   const structureLocked = readOnly || offline;
-  const activeTab: Tab = (tab === "devices" && !admin ? null : tab) ?? defaultTabFor(event.status);
+  const activeTab: Tab = tab ?? defaultTabFor(event.status);
   const phase = phaseOf(activeTab);
 
   return (
@@ -361,10 +362,11 @@ function StaffWorkspace({ id }: { id: string }) {
         />
       )}
       {activeTab === "presentation" && !offline && <ReadinessPanel eventId={event.id} onError={setError} />}
-      {activeTab === "presentation" && <PresentationPanel eventId={event.id} assigned={ws.devices} files={ws.files} readOnly={structureLocked} onError={setError} />}
-      {activeTab === "devices" && admin && (
-        <DevicesPanel eventId={event.id} assigned={ws.devices} allDevices={devices} readOnly={structureLocked} onChanged={load} onError={setError} />
+      {activeTab === "presentation" && <PresentationPanel eventId={event.id} readOnly={structureLocked} onError={setError} />}
+      {activeTab === "devices" && (
+        <DevicesPanel eventId={event.id} assigned={ws.devices} allDevices={devices} files={ws.files} admin={admin} readOnly={structureLocked} onChanged={load} onError={setError} />
       )}
+      {activeTab === "status" && <StatusPanel event={event} onError={setError} />}
       {activeTab === "people" && <PeoplePanel eventId={event.id} contacts={ws.contacts ?? []} canEdit={!structureLocked} onChanged={load} onError={setError} />}
       {activeTab === "updates" && <UpdatesPanel eventId={event.id} updates={feed.updates} onPosted={feed.reload} onError={setError} />}
       {activeTab === "checklist" && (
@@ -413,7 +415,45 @@ function ReportPrompt({ ws, dismissed, onOpen, onDismiss }: { ws: Workspace; dis
   );
 }
 
-/** The event's status changes (Start preparation, Mark ready, Go live…), in its side nav. */
+const STATUS_FLOW: EventStatus[] = ["draft", "in_preparation", "ready", "live", "completed", "archived"];
+const STATUS_HELP: Record<EventStatus, string> = {
+  draft: "Being set up. Build the program and upload files.",
+  in_preparation: "Files, checklist and presentation computers are being prepared.",
+  ready: "Everything is in place. Go live when the event starts.",
+  live: "The event is running.",
+  completed: "The event is over. Write the report; files can be removed from presentation computers.",
+  archived: "Read-only. Restore it to make changes.",
+};
+
+/** The event's status: where it is in the flow, and the changes available now. */
+function StatusPanel({ event, onError }: { event: EventRow; onError: (m: string) => void }) {
+  const at = STATUS_FLOW.indexOf(event.status);
+  return (
+    <div className="stack-lg" data-testid="status-panel">
+      <div className="card stack">
+        <div className="row">
+          <span className={`badge s-${event.status}`}>{EVENT_STATUS_LABELS[event.status]}</span>
+          {event.statusChangedAt && <span className="muted small">since {fmtDateTime(event.statusChangedAt)}</span>}
+        </div>
+        <p className="text-2" style={{ margin: 0 }}>{STATUS_HELP[event.status]}</p>
+        <ol className="status-flow" aria-label="Event status flow">
+          {STATUS_FLOW.map((st, i) => (
+            <li key={st} className={i < at ? "done" : i === at ? "current" : ""} aria-current={i === at ? "step" : undefined}>
+              <span className="dot" />
+              {EVENT_STATUS_LABELS[st]}
+            </li>
+          ))}
+        </ol>
+      </div>
+      <div className="card stack" style={{ maxWidth: 420 }}>
+        <h3>Change status</h3>
+        <EventStatusActions event={event} onError={onError} />
+      </div>
+    </div>
+  );
+}
+
+/** The event's status changes (Start preparation, Mark ready, Go live…), on the Status page. */
 function EventStatusActions({ event, onError }: { event: EventRow; onError: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
 
@@ -740,25 +780,10 @@ function EventSideNav({
       </Link>
       <div className="event-id">
         <strong className="event-name">{event.title}</strong>
-        <span className={`badge s-${event.status}`}>{EVENT_STATUS_LABELS[event.status]}</span>
-        <span className="meta-line">
-          <Clock />
-          {fmtDate(event.startsAt)} · {fmtTime(event.startsAt)}–{fmtTime(event.endsAt)}
-        </span>
-        {event.venue && (
-          <span className="meta-line">
-            <MapPin />
-            {event.venue}
-          </span>
-        )}
-        {event.coordinatorName && (
-          <span className="meta-line">
-            <UserRound />
-            {event.coordinatorName}
-          </span>
-        )}
+        <Link href={href("status")} scroll={false} className={`badge s-${event.status}`} title="Event status">
+          {EVENT_STATUS_LABELS[event.status]}
+        </Link>
       </div>
-      <EventStatusActions event={event} onError={onError} />
 
       <div className="nav-group">
         {phaseLink("pre", "checklist", <ClipboardList />)}
@@ -780,9 +805,10 @@ function EventSideNav({
       <div className="nav-group">
         <span className="group-label eyebrow">Event</span>
         {item("presentation", <MonitorPlay />, online ? <span className="tab-live" title="A presentation computer is online" /> : null)}
-        {admin && item("devices", <MonitorSmartphone />)}
+        {item("devices", <MonitorSmartphone />)}
         {item("people", <UsersRound />)}
         {item("updates", <Megaphone />)}
+        {item("status", <Flag />)}
       </div>
     </nav>
   );

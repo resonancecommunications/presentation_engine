@@ -10,48 +10,20 @@ import { fmtDateTime } from "@/lib/format";
 import type { EventDeviceRow, FileRow, TransitionVideoInfo } from "@/lib/types";
 
 /**
- * Presentation computers for this event: joining, the transition between
- * items, live status from the receiver heartbeat, and live control. Assigning
- * and removing computers is in the Devices tab (administrators).
+ * The event's presentation: the transition video between items. Readiness is
+ * shown above it; the presentation computers (joining, status, live control,
+ * assignment) are in the Devices view.
  */
-export function PresentationPanel({
-  eventId,
-  assigned,
-  files,
-  readOnly,
-  onError,
-}: {
-  eventId: string;
-  assigned: EventDeviceRow[];
-  files: FileRow[];
-  readOnly: boolean;
-  onError: (m: string) => void;
-}) {
-  const admin = useMe()?.role === "admin";
+export function PresentationPanel({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
   return (
     <div className="stack-lg">
-      <JoinCard eventId={eventId} readOnly={readOnly} onError={onError} />
       <TransitionCard eventId={eventId} readOnly={readOnly} onError={onError} />
-
-      {assigned.length === 0 && (
-        <div className="card empty">
-          <Monitor />
-          <strong>No presentation computer on this event</strong>
-          <span>
-            Open joining above and give the PIN to the technician: the computer joins from the desktop app.
-            {admin ? " Or assign a registered computer in the Devices tab." : ""}
-          </span>
-        </div>
-      )}
-
-      {assigned.map((d) => (
-        <DeviceCard key={d.id} device={d} eventId={eventId} files={files} />
-      ))}
     </div>
   );
 }
 
-function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eventId: string; files: FileRow[] }) {
+/** One presentation computer: status from its heartbeat, live control, and (administrators) its actions. */
+export function DeviceCard({ device: d, eventId, files, actions }: { device: EventDeviceRow; eventId: string; files: FileRow[]; actions?: React.ReactNode }) {
   const s = d.lastStatus;
   const ev = s?.events?.find((e) => e.id === eventId);
   const syncedHere = files.filter((f) => f.sync.some((x) => x.deviceId === d.id && x.isCurrent && x.status === "synced")).length;
@@ -59,7 +31,7 @@ function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eve
   const external = screens?.some((x) => x.presentation && !x.primary);
 
   return (
-    <div className="card stack device-card">
+    <div className="card stack device-card" data-testid="event-device">
       <div className="row" style={{ gap: 12 }}>
         <span className="device-icon">
           <Monitor />
@@ -69,6 +41,8 @@ function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eve
             <span className="item-title">{d.name}</span>
             <span className={`badge ${d.online ? "badge-ok" : "s-pending"}`}>{d.online ? "Online" : "Offline"}</span>
             {d.revokedAt && <span className="badge s-skipped">Revoked</span>}
+            {actions && <span className="grow" />}
+            {actions}
           </div>
           <span className="muted small">
             {d.lastSeenAt ? `Last seen ${fmtDateTime(d.lastSeenAt)}` : "Never connected"}
@@ -360,7 +334,7 @@ function TransitionCard({ eventId, readOnly, onError }: { eventId: string; readO
   );
 }
 
-function JoinCard({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
+export function JoinCard({ eventId, readOnly, onError }: { eventId: string; readOnly: boolean; onError: (m: string) => void }) {
   const me = useMe();
   const admin = me?.role === "admin";
   const [join, setJoin] = useState<JoinStatus | null>(null);

@@ -562,7 +562,7 @@ function joinView() {
             { class: "empty" },
             ic(CalendarX),
             h("strong", {}, "No events are open for joining"),
-            h("span", {}, "Ask an administrator to open joining in the event's Presentation tab on the platform, then tap Refresh."),
+            h("span", {}, "Ask an administrator to open joining in the event's Devices page on the platform, then tap Refresh."),
           )
         : null,
       join.error ? h("div", { class: "error", role: "alert" }, ic(AlertCircle), h("span", {}, join.error)) : null,

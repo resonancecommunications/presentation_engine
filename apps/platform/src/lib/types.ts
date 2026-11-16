@@ -27,6 +27,8 @@ export interface EventRow {
   remarks: string | null;
   wentLiveAt: string | null;
   completedAt: string | null;
+  /** When the current status was set. */
+  statusChangedAt?: string | null;
   version: number;
   createdAt: string;
   updatedAt: string;

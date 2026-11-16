@@ -74,7 +74,7 @@ export function ReadinessPanel({ eventId, compact = false, onError }: { eventId:
           </div>
         </div>
       ))}
-      {compact && problems.length > shown.length && <div className="muted small">+ {problems.length - shown.length} more in the Presentation tab</div>}
+      {compact && problems.length > shown.length && <div className="muted small">+ {problems.length - shown.length} more on the Presentation page</div>}
       {!compact && (
         <div className="row">
           <button onClick={() => void load()}>

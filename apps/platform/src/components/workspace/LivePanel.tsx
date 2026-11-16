@@ -88,7 +88,7 @@ export function LivePanel({
   offline: boolean;
   onChanged: () => Promise<void>;
   onError: (m: string) => void;
-  onNavigate: (tab: "presentation" | "checklist") => void;
+  onNavigate: (tab: "presentation" | "checklist" | "status") => void;
   /** The run of show (program list), shown under the running item in the left column. */
   program: React.ReactNode;
 }) {
@@ -226,8 +226,11 @@ export function LivePanel({
           <span>
             <strong>This event is not marked Ready</strong> (status: {event.status === "draft" ? "Draft" : "In preparation"}).
             {current ? " Program items are running, but the event is not Live." : " Starting a program item will not take the event Live."} Use{" "}
-            {event.status === "draft" ? "“Start preparation”, then “Mark ready”" : "“Mark ready”"} at the top of the page before the event begins.
+            {event.status === "draft" ? "“Start preparation”, then “Mark ready”" : "“Mark ready”"} on the Status page before the event begins.
           </span>
+          <button className="btn-sm" onClick={() => onNavigate("status")}>
+            Open Status
+          </button>
         </div>
       )}
       <div className="live-area">

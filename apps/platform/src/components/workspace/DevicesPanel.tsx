@@ -4,18 +4,22 @@ import { useCallback, useEffect, useState } from "react";
 import { BellRing, Monitor, MonitorCog, MonitorX, Smartphone, Tablet, Unlink, UserMinus, UsersRound } from "lucide-react";
 import { confirmDialog } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { fmtDate, fmtDateTime } from "@/lib/format";
-import type { DeviceRow, EventDeviceRow, PairedController, ViewerRow } from "@/lib/types";
+import { fmtDate } from "@/lib/format";
+import type { DeviceRow, EventDeviceRow, FileRow, PairedController, ViewerRow } from "@/lib/types";
+import { DeviceCard, JoinCard } from "./PresentationPanel";
 
 /**
- * Administrators: everything connected to this event. Presentation computers
- * (assign, remove), the tablets paired with them for live control (unpair),
- * and the viewers with the devices they get notifications on (remove).
+ * Everything connected to this event: joining from the desktop app, the
+ * presentation computers (status, live control; administrators assign and
+ * remove them), the tablets paired with them (unpair) and the viewers with
+ * the devices they get notifications on (administrators).
  */
 export function DevicesPanel({
   eventId,
   assigned,
   allDevices,
+  files,
+  admin,
   readOnly,
   onChanged,
   onError,
@@ -23,20 +27,23 @@ export function DevicesPanel({
   eventId: string;
   assigned: EventDeviceRow[];
   allDevices: DeviceRow[];
+  files: FileRow[];
+  admin: boolean;
   readOnly: boolean;
   onChanged: () => Promise<void>;
   onError: (m: string) => void;
 }) {
   return (
     <div className="stack-lg" data-testid="devices-panel">
-      <PresentationComputers eventId={eventId} assigned={assigned} allDevices={allDevices} readOnly={readOnly} onChanged={onChanged} onError={onError} />
-      <Controllers assigned={assigned} onChanged={onChanged} onError={onError} />
-      <Viewers eventId={eventId} onError={onError} />
+      <JoinCard eventId={eventId} readOnly={readOnly} onError={onError} />
+      <PresentationComputers eventId={eventId} assigned={assigned} allDevices={allDevices} files={files} admin={admin} readOnly={readOnly} onChanged={onChanged} onError={onError} />
+      {admin && <Controllers assigned={assigned} onChanged={onChanged} onError={onError} />}
+      {admin && <Viewers eventId={eventId} onError={onError} />}
     </div>
   );
 }
 
-function PresentationComputers({ eventId, assigned, allDevices, readOnly, onChanged, onError }: Parameters<typeof DevicesPanel>[0]) {
+function PresentationComputers({ eventId, assigned, allDevices, files, admin, readOnly, onChanged, onError }: Parameters<typeof DevicesPanel>[0]) {
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // Refreshed when the editor opens: a computer may have been registered since the page loaded.
@@ -85,7 +92,7 @@ function PresentationComputers({ eventId, assigned, allDevices, readOnly, onChan
     <section className="stack">
       <div className="row">
         <h3 className="grow">Presentation computers</h3>
-        {!readOnly && !editing && (
+        {admin && !readOnly && !editing && (
           <button className={assigned.length ? "btn-sm" : "btn-primary"} onClick={() => void openEditor()} data-testid="assign-device">
             <MonitorCog />
             {assigned.length ? "Assign another computer" : "Assign a presentation computer"}
@@ -97,7 +104,7 @@ function PresentationComputers({ eventId, assigned, allDevices, readOnly, onChan
           <h3>Assign a presentation computer</h3>
           {available.length === 0 && (
             <p className="muted small">
-              {assigned.length ? "Every registered computer is already on this event." : "No computers registered yet. Open joining in the Presentation tab so a computer can join from the desktop app."}
+              {assigned.length ? "Every registered computer is already on this event." : "No computers registered yet. Open joining above so a computer can join from the desktop app."}
             </p>
           )}
           {available.map((d) => (
@@ -119,48 +126,26 @@ function PresentationComputers({ eventId, assigned, allDevices, readOnly, onChan
       {assigned.length === 0 ? (
         <div className="card empty">
           <Monitor />
-          <span>No presentation computer on this event.</span>
+          <strong>No presentation computer on this event</strong>
+          <span>Open joining above and give the PIN to the technician: the computer joins from the desktop app.{admin ? " Or assign a registered computer." : ""}</span>
         </div>
       ) : (
-        <div className="card card-flush" style={{ overflowX: "auto" }}>
-          <table>
-            <thead>
-              <tr>
-                <th>Computer</th>
-                <th>Status</th>
-                <th>Last seen</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {assigned.map((d) => (
-                <tr key={d.id} data-testid="event-device">
-                  <td>
-                    <div className="row-nowrap">
-                      <Monitor className="muted" />
-                      <span>
-                        <strong>{d.name}</strong>
-                        {d.appVersion && <span className="muted xsmall"> · v{d.appVersion}</span>}
-                      </span>
-                    </div>
-                  </td>
-                  <td>
-                    {d.revokedAt ? <span className="badge s-skipped">Revoked</span> : <span className={`badge ${d.online ? "badge-ok" : "s-pending"}`}>{d.online ? "Online" : "Offline"}</span>}
-                  </td>
-                  <td className="muted">{d.lastSeenAt ? fmtDateTime(d.lastSeenAt) : "Never"}</td>
-                  <td style={{ textAlign: "right" }}>
-                    {!readOnly && (
-                      <button className="btn-sm btn-ghost" onClick={() => void remove(d)} data-testid="remove-device">
-                        <MonitorX />
-                        Remove from event
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        assigned.map((d) => (
+          <DeviceCard
+            key={d.id}
+            device={d}
+            eventId={eventId}
+            files={files}
+            actions={
+              admin && !readOnly ? (
+                <button className="btn-sm btn-ghost" onClick={() => void remove(d)} data-testid="remove-device">
+                  <MonitorX />
+                  Remove from event
+                </button>
+              ) : undefined
+            }
+          />
+        ))
       )}
     </section>
   );
@@ -195,7 +180,7 @@ function Controllers({ assigned, onChanged, onError }: { assigned: EventDeviceRo
       {rows.length === 0 ? (
         <div className="card empty">
           <Tablet />
-          <span>No controllers paired. Pair one with the QR code on the presentation computer, or Share to device in the Presentation tab.</span>
+          <span>No controllers paired. Pair one with the QR code on the presentation computer, or Share to device on its card above.</span>
         </div>
       ) : (
         <div className="card card-flush" style={{ overflowX: "auto" }}>

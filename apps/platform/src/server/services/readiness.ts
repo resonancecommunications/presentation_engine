@@ -55,7 +55,7 @@ export async function computeReadiness(db: Db, eventId: string): Promise<Readine
   // ---- presentation computers
   const active = devices.filter((d) => !d.revokedAt);
   if (active.length === 0) {
-    add("error", "devices:none", "No presentation computer assigned", "Open joining in the Presentation tab and join from the desktop app, or assign one there.");
+    add("error", "devices:none", "No presentation computer assigned", "Open joining in the event's Devices page and join from the desktop app, or assign one there.");
   }
   const relay = getRelay();
   for (const d of active) {

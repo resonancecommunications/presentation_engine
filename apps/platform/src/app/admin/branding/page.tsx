@@ -43,7 +43,7 @@ export default function BrandingPage() {
         </div>
         <p className="text-2 small">
           Plays full screen on the presentation computer when the program moves to another item, while the next file opens underneath. Keep it short (2–5 seconds). Each event uses this
-          default unless it has its own video or turns transitions off (event → Presentation tab). MP4, MOV or WebM, up to 200 MB.
+          default unless it has its own video or turns transitions off (event → Presentation). MP4, MOV or WebM, up to 200 MB.
         </p>
         {video !== undefined && (
           <TransitionVideo

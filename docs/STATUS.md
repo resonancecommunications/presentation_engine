@@ -101,9 +101,10 @@ _Last updated: 2026-11-14 (session 6)_
       program with live timing, contacts and updates only; every staff route refuses viewers
 - [x] Updates feed per event (everyone posts, staff mark important → banner), unread badge,
       Web Push notifications per device and per event
-- [x] Event workspace: one event side nav (event, status actions, then Pre-event — checklist, files,
+- [x] Event workspace: one event side nav (event name and status, then Pre-event — checklist, files,
       details — Live, Post-event — report, activity — as the big entries, and the event's Presentation,
-      Devices, People, Updates); the main nav collapses to icons inside an event; the page title is the
+      Devices, People, Updates, Status); Devices holds joining and each computer's status and live control;
+      status changes are on the Status page; the main nav collapses to icons inside an event; the page title is the
       view; the stat bar is on Live only; Live puts the program beside the screen and controls
 - [x] Event Devices tab (administrators): presentation computers (assign / remove), paired
       controllers (unpair), viewers and their notification devices (remove)
