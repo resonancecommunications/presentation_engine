@@ -343,18 +343,28 @@ try {
   await page.getByTestId("transition-card").getByText("sting.mp4").waitFor();
   step("default transition uploaded in Branding; the presentation computer downloaded it; the event uses it");
 
+  // ---- Devices tab (administrators): the computer, the tablet paired with it, the viewer
+  await receiver.scheduler.heartbeat(); // fresh list of paired tablets
+  await page.reload();
+  await page.getByRole("tab", { name: /Devices/ }).click();
+  await page.getByTestId("event-device").filter({ hasText: deviceName }).waitFor();
+  await page.getByTestId("event-controller").first().waitFor();
+  await page.getByTestId("event-viewer").filter({ hasText: "Vera Viewer" }).waitFor();
+  await shot(page, "10-devices-tab");
+  step("Devices tab lists the presentation computer, its paired controllers and the viewer");
+
   // ---- staff remove the presentation computer from the event: it deletes the files and asks to join again
   await page.getByTestId("remove-device").click();
   await page.locator("dialog.dialog").getByRole("button", { name: "Remove" }).click();
   await until(() => receiver!.state.receiver.joinedEvent === null && receiver!.state.receiver.assignedEvents === 0, "the computer noticed it was removed", 30_000);
   await until(() => !existsSync(path.join(dataDir, "Events", eventId)), "the event's files were deleted from the computer", 30_000);
-  step("Remove from event in the Presentation tab: the computer deleted the event's files and shows Join an event");
+  step("Remove from event in the Devices tab: the computer deleted the event's files and shows Join an event");
 
   // ---- assigning it again (add-only editor): it downloads the event again
   await page.getByTestId("assign-device").click();
   await page.getByRole("checkbox", { name: deviceName }).check();
   await page.getByRole("button", { name: "Assign", exact: true }).click();
-  await page.locator(".item-title", { hasText: deviceName }).waitFor();
+  await page.getByTestId("event-device").filter({ hasText: deviceName }).waitFor();
   await until(() => receiver!.state.events.some((e) => e.id === eventId && e.ready), "the computer downloaded the event again", 60_000);
   step("Assign a presentation computer: the computer is back on the event and synced its files");
 

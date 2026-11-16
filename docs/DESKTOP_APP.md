@@ -67,9 +67,11 @@ takes the computer off the event (this needs a connection). Its files are
 closed on screen and deleted, and the app shows **Join an event** again. The
 computer stays registered, so joining again keeps its name and history.
 
-**Removed by the platform:** coordinators and administrators can take a
-computer off an event with **Remove from event** on its card in the event's
-**Presentation** tab (it asks for confirmation).
+**Removed by the platform:** administrators take a computer off an event with
+**Remove from event** in the event's **Devices** tab (it asks for
+confirmation). The same tab assigns computers, lists the tablets paired for
+live control (with **Unpair**), and lists the viewers with the devices they
+get notifications on.
 The computer finds out within seconds when it is online (or at its next sync).
 It then does the same as leaving: it closes and deletes the event's files and
 shows **Join an event**. Archived events keep their files until you remove

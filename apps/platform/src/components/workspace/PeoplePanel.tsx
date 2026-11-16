@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Mail, Pencil, Phone, Plus, QrCode, RefreshCw, Trash2, UserMinus, UsersRound, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Mail, Pencil, Phone, Plus, QrCode, RefreshCw, Trash2, UsersRound, X } from "lucide-react";
 import { CONTACT_ROLE_SUGGESTIONS } from "@resonance/shared";
 import { useMe } from "@/components/AppShell";
 import { confirmDialog } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import { fmtDate } from "@/lib/format";
 import type { ContactRow, ViewerRow } from "@/lib/types";
 
 /**
@@ -255,16 +254,6 @@ function ViewersSection({ eventId, onError }: { eventId: string; onError: (m: st
     }
   }
 
-  async function removeViewer(v: ViewerRow) {
-    if (!(await confirmDialog({ title: `Remove ${v.name}?`, message: "They lose access to this event (their account stays).", confirmLabel: "Remove", danger: true }))) return;
-    try {
-      await api(`/api/events/${eventId}/viewers/${v.id}`, { method: "DELETE" });
-      await load();
-    } catch (err) {
-      onError(errorMessage(err));
-    }
-  }
-
   return (
     <section className="stack" data-testid="viewers">
       <div className="row">
@@ -305,36 +294,9 @@ function ViewersSection({ eventId, onError }: { eventId: string; onError: (m: st
         </div>
       )}
       {viewers && viewers.length > 0 && (
-        <div className="card card-flush" style={{ overflowX: "auto" }}>
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Joined</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {viewers.map((v) => (
-                <tr key={v.id}>
-                  <td>
-                    {v.name}
-                    {!v.isActive && <span className="badge s-archived" style={{ marginLeft: 6 }}>Deactivated</span>}
-                  </td>
-                  <td className="muted">{v.email}</td>
-                  <td className="muted">{fmtDate(v.joinedAt)}</td>
-                  <td>
-                    <button className="btn-sm btn-ghost" onClick={() => void removeViewer(v)}>
-                      <UserMinus />
-                      Remove
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <p className="muted small" data-testid="viewer-count">
+          {viewers.length === 1 ? "1 viewer has joined" : `${viewers.length} viewers have joined`}. See them and their devices in the Devices tab.
+        </p>
       )}
     </section>
   );

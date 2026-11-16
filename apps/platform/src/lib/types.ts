@@ -188,6 +188,10 @@ export interface ViewerRow {
   email: string;
   isActive: boolean;
   joinedAt: string;
+  /** Notifications for this event on/off. */
+  notify: boolean;
+  /** Devices with notifications turned on (browsers / installed app). */
+  devices: { id: string; userAgent: string | null; createdAt: string; lastOkAt: string | null }[];
 }
 
 export interface TransitionVideoInfo {

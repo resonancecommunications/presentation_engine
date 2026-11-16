@@ -24,6 +24,7 @@ import {
   UserRound,
   WifiOff,
   Archive,
+  MonitorSmartphone,
   X,
   Megaphone,
   UsersRound,
@@ -54,6 +55,7 @@ import { RemarksEditor } from "@/components/RemarksEditor";
 import { confirmDialog } from "@/components/ui";
 import { useMe } from "@/components/AppShell";
 import { PeoplePanel } from "@/components/workspace/PeoplePanel";
+import { DevicesPanel } from "@/components/workspace/DevicesPanel";
 import { ImportantBanner, UpdatesPanel, useEventUpdates } from "@/components/workspace/Updates";
 import type { ViewerWorkspace } from "@/lib/types";
 
@@ -62,8 +64,8 @@ const POLL_MS = 10_000;
 /** Local clock tick for delay calculations. */
 const TICK_MS = 15_000;
 
-type Tab = "live" | "program" | "files" | "presentation" | "people" | "updates" | "checklist" | "report" | "details" | "activity";
-const TABS: Tab[] = ["live", "program", "files", "presentation", "people", "updates", "checklist", "report", "details", "activity"];
+type Tab = "live" | "program" | "files" | "presentation" | "devices" | "people" | "updates" | "checklist" | "report" | "details" | "activity";
+const TABS: Tab[] = ["live", "program", "files", "presentation", "devices", "people", "updates", "checklist", "report", "details", "activity"];
 
 /** ?tab=updates (links from notifications). */
 function tabFromUrl<T extends string>(allowed: readonly T[]): T | null {
@@ -94,6 +96,7 @@ export default function EventPage({ params }: { params: Promise<{ id: string }> 
 }
 
 function StaffWorkspace({ id }: { id: string }) {
+  const admin = useMe()?.role === "admin";
   const [base, setBase] = useState<Workspace | null>(null);
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -121,8 +124,8 @@ function StaffWorkspace({ id }: { id: string }) {
   };
 
   useEffect(() => {
-    api<{ devices: DeviceRow[] }>("/api/devices").then((r) => setDevices(r.devices)).catch(() => {});
-  }, []);
+    if (admin) api<{ devices: DeviceRow[] }>("/api/devices").then((r) => setDevices(r.devices)).catch(() => {});
+  }, [admin]);
 
   /**
    * Online: fetch and keep a snapshot on this device. Offline (network error or
@@ -200,13 +203,14 @@ function StaffWorkspace({ id }: { id: string }) {
   /** Structure edits (schedule, files, assignments) need the platform. */
   const structureLocked = readOnly || offline;
   // Default: the live dashboard when the event is about to run or running.
-  const activeTab: Tab = tab ?? (event.status === "ready" || event.status === "live" ? "live" : "program");
+  const activeTab: Tab = (tab === "devices" && !admin ? null : tab) ?? (event.status === "ready" || event.status === "live" ? "live" : "program");
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode; count?: string; live?: boolean; unread?: boolean }[] = [
     { id: "live", label: "Live", icon: <Radio /> },
     { id: "program", label: "Program", icon: <ListOrdered />, count: String(items.length) },
     { id: "files", label: "Files", icon: <Files />, count: String(ws.files.length) },
     { id: "presentation", label: "Presentation", icon: <MonitorPlay />, live: ws.devices.some((d) => d.online) },
+    ...(admin ? [{ id: "devices" as const, label: "Devices", icon: <MonitorSmartphone />, count: String(ws.devices.length) }] : []),
     { id: "people", label: "People", icon: <UsersRound />, count: ws.contacts?.length ? String(ws.contacts.length) : undefined },
     { id: "updates", label: "Updates", icon: <Megaphone />, count: feed.unread ? String(feed.unread) : undefined, unread: feed.unread > 0 },
     {
@@ -324,16 +328,9 @@ function StaffWorkspace({ id }: { id: string }) {
         />
       )}
       {activeTab === "presentation" && !offline && <ReadinessPanel eventId={event.id} onError={setError} />}
-      {activeTab === "presentation" && (
-        <PresentationPanel
-          eventId={event.id}
-          assigned={ws.devices}
-          allDevices={devices}
-          files={ws.files}
-          readOnly={structureLocked}
-          onChanged={load}
-          onError={setError}
-        />
+      {activeTab === "presentation" && <PresentationPanel eventId={event.id} assigned={ws.devices} files={ws.files} readOnly={structureLocked} onError={setError} />}
+      {activeTab === "devices" && admin && (
+        <DevicesPanel eventId={event.id} assigned={ws.devices} allDevices={devices} readOnly={structureLocked} onChanged={load} onError={setError} />
       )}
       {activeTab === "people" && <PeoplePanel eventId={event.id} contacts={ws.contacts ?? []} canEdit={!structureLocked} onChanged={load} onError={setError} />}
       {activeTab === "updates" && <UpdatesPanel eventId={event.id} updates={feed.updates} onPosted={feed.reload} onError={setError} />}

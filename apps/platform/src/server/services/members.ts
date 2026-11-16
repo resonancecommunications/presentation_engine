@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { isStaff, type UserRole } from "@resonance/shared";
 import type { Db, DbOrTx } from "@/db/client";
-import { eventMembers, events, users } from "@/db/schema";
+import { eventMembers, events, pushSubscriptions, users } from "@/db/schema";
 import { AppError, conflict, invalidState, notFound } from "@/server/errors";
 import { hashPassword } from "@/server/auth/password";
 import type { SessionUser } from "@/server/auth/session";
@@ -130,13 +130,24 @@ export async function signUpViewer(db: Db, token: string, input: { name: string;
 
 // ------------------------------------------------------------------ viewers of an event (admin)
 
+/** The event's viewers, with the devices they get notifications on (one per browser / installed app). */
 export async function listViewers(db: Db, eventId: string) {
-  return db
-    .select({ id: users.id, name: users.name, email: users.email, isActive: users.isActive, joinedAt: eventMembers.joinedAt })
+  const rows = await db
+    .select({ id: users.id, name: users.name, email: users.email, isActive: users.isActive, joinedAt: eventMembers.joinedAt, notify: eventMembers.notify })
     .from(eventMembers)
     .innerJoin(users, eq(users.id, eventMembers.userId))
     .where(and(eq(eventMembers.eventId, eventId), eq(eventMembers.access, "viewer")))
     .orderBy(asc(users.name));
+  const subs = rows.length
+    ? await db
+        .select({ userId: pushSubscriptions.userId, id: pushSubscriptions.id, userAgent: pushSubscriptions.userAgent, createdAt: pushSubscriptions.createdAt, lastOkAt: pushSubscriptions.lastOkAt })
+        .from(pushSubscriptions)
+        .where(inArray(pushSubscriptions.userId, rows.map((r) => r.id)))
+    : [];
+  return rows.map((r) => ({
+    ...r,
+    devices: subs.filter((d) => d.userId === r.id).map(({ id, userAgent, createdAt, lastOkAt }) => ({ id, userAgent, createdAt, lastOkAt })),
+  }));
 }
 
 export async function removeViewer(db: Db, eventId: string, userId: string, by: string) {

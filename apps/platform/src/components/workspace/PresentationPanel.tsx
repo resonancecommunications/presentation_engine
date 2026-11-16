@@ -1,139 +1,57 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Clapperboard, ExternalLink, KeyRound, LogIn, Monitor, MonitorCog, MonitorX, QrCode, RefreshCw, X } from "lucide-react";
+import { Clapperboard, ExternalLink, KeyRound, LogIn, Monitor, QrCode, RefreshCw, X } from "lucide-react";
 import { TransitionVideo } from "@/components/TransitionVideo";
 import { useMe } from "@/components/AppShell";
 import { confirmDialog } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDateTime } from "@/lib/format";
-import type { DeviceRow, EventDeviceRow, FileRow, TransitionVideoInfo } from "@/lib/types";
+import type { EventDeviceRow, FileRow, TransitionVideoInfo } from "@/lib/types";
 
 /**
- * Presentation computers for this event: assignment, live status from the
- * receiver heartbeat, and the link to the receiver's live-control page
- * (served by the receiver on the venue network, so it works offline).
+ * Presentation computers for this event: joining, the transition between
+ * items, live status from the receiver heartbeat, and live control. Assigning
+ * and removing computers is in the Devices tab (administrators).
  */
 export function PresentationPanel({
   eventId,
   assigned,
-  allDevices,
   files,
   readOnly,
-  onChanged,
   onError,
 }: {
   eventId: string;
   assigned: EventDeviceRow[];
-  allDevices: DeviceRow[];
   files: FileRow[];
   readOnly: boolean;
-  onChanged: () => Promise<void>;
   onError: (m: string) => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
-  // Refreshed when the editor opens: a computer may have been registered since the page loaded.
-  const [fresh, setFresh] = useState<DeviceRow[] | null>(null);
-  // Computers that could be added: active and not on the event yet (removing one is the card's button).
-  const available = (fresh ?? allDevices).filter((d) => !d.revokedAt && !assigned.some((a) => a.id === d.id));
-
-  async function openEditor() {
-    setSelected([]);
-    setEditing(true);
-    try {
-      setFresh((await api<{ devices: DeviceRow[] }>("/api/devices")).devices);
-    } catch (err) {
-      onError(errorMessage(err));
-    }
-  }
-
-  async function remove(d: EventDeviceRow) {
-    if (
-      !(await confirmDialog({
-        title: `Remove “${d.name}” from this event?`,
-        message: "It stops presenting this event, deletes the event's files from the computer and goes back to “Join an event”. You can assign it again later.",
-        confirmLabel: "Remove",
-        danger: true,
-      }))
-    )
-      return;
-    try {
-      await api(`/api/events/${eventId}/devices/${d.id}`, { method: "DELETE" });
-      await onChanged();
-    } catch (err) {
-      onError(errorMessage(err));
-    }
-  }
-
-  async function save() {
-    try {
-      if (selected.length) await api(`/api/events/${eventId}/devices`, { method: "POST", body: { deviceIds: selected } });
-      setEditing(false);
-      await onChanged();
-    } catch (err) {
-      onError(errorMessage(err));
-    }
-  }
-
+  const admin = useMe()?.role === "admin";
   return (
     <div className="stack-lg">
       <JoinCard eventId={eventId} readOnly={readOnly} onError={onError} />
       <TransitionCard eventId={eventId} readOnly={readOnly} onError={onError} />
 
-      {assigned.length === 0 && !editing && (
+      {assigned.length === 0 && (
         <div className="card empty">
           <Monitor />
-          <strong>No presentation computer assigned</strong>
-          <span>Open joining above and give the PIN to the technician: the computer joins from the desktop app. Or assign a registered computer below.</span>
+          <strong>No presentation computer on this event</strong>
+          <span>
+            Open joining above and give the PIN to the technician: the computer joins from the desktop app.
+            {admin ? " Or assign a registered computer in the Devices tab." : ""}
+          </span>
         </div>
       )}
 
       {assigned.map((d) => (
-        <DeviceCard key={d.id} device={d} eventId={eventId} files={files} onRemove={readOnly ? undefined : () => void remove(d)} />
+        <DeviceCard key={d.id} device={d} eventId={eventId} files={files} />
       ))}
-
-      {!readOnly &&
-        (editing ? (
-          <div className="card stack">
-            <h3>Assign a presentation computer</h3>
-            {available.length === 0 && (
-              <p className="muted small">
-                {assigned.length ? "Every registered computer is already on this event." : "No computers registered yet. Open joining above so a computer can join from the desktop app."}
-              </p>
-            )}
-            {available.map((d) => (
-              <label key={d.id} className="check-label panel">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(d.id)}
-                  onChange={() => setSelected((s) => (s.includes(d.id) ? s.filter((x) => x !== d.id) : [...s, d.id]))}
-                />
-                {d.name}
-              </label>
-            ))}
-            <div className="row">
-              <button className="btn-primary" onClick={save} disabled={!selected.length}>
-                {selected.length > 1 ? `Assign ${selected.length} computers` : "Assign"}
-              </button>
-              <button className="btn-ghost" onClick={() => setEditing(false)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div>
-            <button className={assigned.length ? "" : "btn-primary"} onClick={() => void openEditor()} data-testid="assign-device">
-              <MonitorCog />
-              {assigned.length ? "Assign another computer" : "Assign a presentation computer"}
-            </button>
-          </div>
-        ))}
     </div>
   );
 }
 
-function DeviceCard({ device: d, eventId, files, onRemove }: { device: EventDeviceRow; eventId: string; files: FileRow[]; onRemove?: () => void }) {
+function DeviceCard({ device: d, eventId, files }: { device: EventDeviceRow; eventId: string; files: FileRow[] }) {
   const s = d.lastStatus;
   const ev = s?.events?.find((e) => e.id === eventId);
   const syncedHere = files.filter((f) => f.sync.some((x) => x.deviceId === d.id && x.isCurrent && x.status === "synced")).length;
@@ -151,13 +69,6 @@ function DeviceCard({ device: d, eventId, files, onRemove }: { device: EventDevi
             <span className="item-title">{d.name}</span>
             <span className={`badge ${d.online ? "badge-ok" : "s-pending"}`}>{d.online ? "Online" : "Offline"}</span>
             {d.revokedAt && <span className="badge s-skipped">Revoked</span>}
-            <span className="grow" />
-            {onRemove && (
-              <button className="btn-sm btn-ghost" onClick={onRemove} data-testid="remove-device">
-                <MonitorX />
-                Remove from event
-              </button>
-            )}
           </div>
           <span className="muted small">
             {d.lastSeenAt ? `Last seen ${fmtDateTime(d.lastSeenAt)}` : "Never connected"}
