@@ -48,6 +48,7 @@ import { ProgramList } from "@/components/workspace/ProgramList";
 import { FilesPanel } from "@/components/workspace/FilesPanel";
 import { LivePanel } from "@/components/workspace/LivePanel";
 import { ChecklistPanel } from "@/components/workspace/ChecklistPanel";
+import { ProgressRing } from "@/components/checklist";
 import { ReportPanel } from "@/components/workspace/ReportPanel";
 import { buildReport } from "@/lib/report";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
@@ -73,7 +74,7 @@ const TICK_MS = 15_000;
  */
 type Tab = "live" | "program" | "files" | "devices" | "people" | "updates" | "status" | "checklist" | "report" | "details" | "activity";
 const TABS: Tab[] = ["live", "program", "files", "devices", "people", "updates", "status", "checklist", "report", "details", "activity"];
-const PRE_TABS: Tab[] = ["details", "program", "checklist", "files"];
+const PRE_TABS: Tab[] = ["details", "checklist", "files", "program"];
 const POST_TABS: Tab[] = ["report", "activity"];
 type Phase = "pre" | "live" | "post" | "side";
 const LIVE_TABS: Tab[] = ["live"];
@@ -84,10 +85,10 @@ const defaultTabFor = (status: EventStatus): Tab =>
 const PHASE_LABELS: Record<Phase, string> = { pre: "Pre-event", live: "Live", post: "Post-event", side: "Event" };
 const TAB_LABELS: Record<Tab, string> = {
   live: "Event",
-  program: "Program schedule",
+  program: "Program Schedule",
   checklist: "Checklist",
   files: "Files",
-  details: "Event details",
+  details: "Event Details",
   report: "Report",
   activity: "Activity",
   devices: "Devices",
@@ -109,13 +110,13 @@ function tabFromUrl<T extends string>(allowed: readonly T[]): T | null {
 const FORWARD = ["draft>in_preparation", "in_preparation>ready", "ready>live", "live>completed", "completed>archived"];
 
 const TRANSITION_LABELS: Partial<Record<`${EventStatus}>${EventStatus}`, string>> = {
-  "draft>in_preparation": "Start preparation",
-  "in_preparation>draft": "Back to draft",
-  "in_preparation>ready": "Mark ready",
-  "ready>in_preparation": "Back to preparation",
-  "ready>live": "Go live",
-  "live>completed": "Complete event",
-  "completed>live": "Resume live",
+  "draft>in_preparation": "Start Preparation",
+  "in_preparation>draft": "Back to Draft",
+  "in_preparation>ready": "Mark Ready",
+  "ready>in_preparation": "Back to Preparation",
+  "ready>live": "Go Live",
+  "live>completed": "Complete Event",
+  "completed>live": "Resume Live",
   "completed>archived": "Archive",
   "archived>completed": "Restore",
 };
@@ -235,16 +236,29 @@ function StaffWorkspace({ id }: { id: string }) {
   // The current view's title, as the bar across the top of the content.
   const setTopbar = useSetTopbar();
   const topTab: Tab | null = navEvent ? (tab ?? defaultTabFor(navEvent.status)) : null;
+  // The Checklist page shows its progress as a ring before the title.
+  const checklistDone = ws?.checklist.filter((c) => c.done).length ?? 0;
+  const checklistTotal = ws?.checklist.length ?? 0;
   useEffect(() => {
     if (!navEvent || !topTab) return;
     const p = phaseOf(topTab);
-    setTopbar(
+    const head = (
       <div className="view-head" data-testid="view-title">
-        <span className="eyebrow">{p === "side" ? navEvent.title : `${PHASE_LABELS[p]} · ${navEvent.title}`}</span>
         <h1>{TAB_LABELS[topTab]}</h1>
-      </div>,
+        <span className="view-sub">{p === "side" ? navEvent.title : `${PHASE_LABELS[p]} · ${navEvent.title}`}</span>
+      </div>
     );
-  }, [setTopbar, navEvent?.title, topTab]);
+    setTopbar(
+      topTab === "checklist" && checklistTotal > 0 ? (
+        <div className="view-head-lead">
+          <ProgressRing done={checklistDone} total={checklistTotal} />
+          {head}
+        </div>
+      ) : (
+        head
+      ),
+    );
+  }, [setTopbar, navEvent?.title, topTab, checklistDone, checklistTotal]);
   useEffect(() => () => setTopbar(null), [setTopbar]);
   const offline = snapshotAt !== null || !sync.online;
   const notices = sync.notices.filter((n) => n.eventId === id);
@@ -431,7 +445,7 @@ function ReportPrompt({ ws, dismissed, onOpen, onDismiss }: { ws: Workspace; dis
       <NotebookPen />
       <span className="alert-body">{text}</span>
       <button className="btn-sm" onClick={onOpen}>
-        Open report
+        Open Report
       </button>
       <button className="btn-sm btn-ghost btn-icon" aria-label="Dismiss" onClick={() => onDismiss(key)}>
         <X />
@@ -471,7 +485,7 @@ function StatusPanel({ event, onError }: { event: EventRow; onError: (m: string)
         </ol>
       </div>
       <div className="card stack" style={{ maxWidth: 420 }}>
-        <h3>Change status</h3>
+        <h3>Change Status</h3>
         <EventStatusActions event={event} onError={onError} />
       </div>
     </div>
@@ -588,7 +602,7 @@ function DetailsTab({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function remove() {
-    if (!(await confirmDialog({ title: "Delete this event?", message: "The draft event and its program are deleted permanently.", confirmLabel: "Delete event", danger: true }))) return;
+    if (!(await confirmDialog({ title: "Delete this event?", message: "The draft event and its program are deleted permanently.", confirmLabel: "Delete Event", danger: true }))) return;
     try {
       await api(`/api/events/${event.id}`, { method: "DELETE" });
       router.push("/events");
@@ -617,7 +631,7 @@ function DetailsTab({
           )}
           <EventForm
             initial={initial}
-            submitLabel="Save changes"
+            submitLabel="Save Changes"
             submitInTitleBar
             disabled={readOnly}
             onSubmit={async (v) => {
@@ -638,7 +652,7 @@ function DetailsTab({
       </div>
       {event.status === "draft" && !offline && (
         <div className="card stack" style={{ borderColor: "color-mix(in srgb, var(--danger) 30%, var(--border))" }}>
-          <h3>Delete event</h3>
+          <h3>Delete Event</h3>
           <p className="muted small">Only draft events can be deleted. Archive other events instead.</p>
           {deleteError && (
             <div className="error">
@@ -649,7 +663,7 @@ function DetailsTab({
           <div>
             <button className="btn-danger" onClick={remove}>
               <Trash2 />
-              Delete event
+              Delete Event
             </button>
           </div>
         </div>
@@ -800,15 +814,17 @@ function EventSideNav({
   );
   return (
     <nav className="event-nav" aria-label="This event" data-testid="event-nav">
-      <Link href="/events" className="back-link">
-        <ChevronLeft />
-        All events
-      </Link>
-      <div className="event-id">
-        <strong className="event-name">{event.title}</strong>
+      <div className="event-top">
+        <Link href="/events" className="back-link">
+          <ChevronLeft />
+          All events
+        </Link>
         <Link href={href("status")} scroll={false} className={`badge s-${event.status}`} title="Event status">
           {EVENT_STATUS_LABELS[event.status]}
         </Link>
+      </div>
+      <div className="event-id">
+        <strong className="event-name">{event.title}</strong>
       </div>
 
       <div className="phase-stack">
@@ -816,9 +832,9 @@ function EventSideNav({
           {phaseLink("pre", "details", <ClipboardList />)}
           <div className="phase-items">
             {item("details", <Settings2 />)}
-            {item("program", <ListOrdered />)}
             {item("checklist", <CheckSquare />)}
             {item("files", <Files />)}
+            {item("program", <ListOrdered />)}
           </div>
         </div>
         <div className="nav-group">

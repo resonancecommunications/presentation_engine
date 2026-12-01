@@ -217,6 +217,38 @@ export function LivePanel({
         ? "Event screen (nothing open)"
         : "Display not running";
 
+  // Start / Complete & start next, for the people who run the show.
+  const runControls =
+    !readOnly && runsTheShow && (next || current) ? (
+      <div className="stack-sm">
+        {next ? (
+          <button className="btn-primary btn-lg btn-block" disabled={busy !== null} onClick={() => void startItem(next)}>
+            {current ? <Check /> : <Play />}
+            {current ? "Complete & Start Next: " : "Start: "}
+            {next.title}
+          </button>
+        ) : (
+          current && (
+            <button className="btn-ok btn-lg btn-block" disabled={busy !== null} onClick={() => void completeCurrent()}>
+              <Check />
+              Complete “{current.title}”
+            </button>
+          )
+        )}
+        <label className="check-label small">
+          <input
+            type="checkbox"
+            checked={autoShow}
+            onChange={(e) => {
+              setAutoShow(e.target.checked);
+              savePref(AUTO_SHOW_KEY, e.target.checked ? "1" : "0");
+            }}
+          />
+          Show the item&apos;s first file on screen when starting it
+        </label>
+      </div>
+    ) : null;
+
   return (
     <div className="stack-lg">
       {notReady && (
@@ -225,7 +257,7 @@ export function LivePanel({
           <span>
             <strong>This event is not marked Ready</strong> (status: {event.status === "draft" ? "Draft" : "In preparation"}).
             {current ? " Program items are running, but the event is not Live." : " Starting a program item will not take the event Live."} Use{" "}
-            {event.status === "draft" ? "“Start preparation”, then “Mark ready”" : "“Mark ready”"} on the Status page before the event begins.
+            {event.status === "draft" ? "“Start Preparation”, then “Mark Ready”" : "“Mark Ready”"} on the Status page before the event begins.
           </span>
           <button className="btn-sm" onClick={() => onNavigate("status")}>
             Open Status
@@ -235,61 +267,31 @@ export function LivePanel({
       <div className="live-area">
       <div className="live-grid">
         <div className="col">
-          {/* current item */}
-          <div className={`card now-card stack ${current ? "running" : ""}`}>
-            <div className="spread">
-              <span className={`badge ${current ? "badge-live" : "no-dot"}`}>Now</span>
-              {tCurrent && (
-                <span className={`timing mono ${tCurrent.isOverrunning ? "late" : ""}`}>
-                  <span>
-                    <Clock />
-                    Started {fmtTime(current?.actualStart)}
-                    {tCurrent.startVarianceMinutes ? ` (${fmtDelta(tCurrent.startVarianceMinutes)})` : ""}
+          {/* current item (no card while nothing is running: coordinators get the Start button only) */}
+          {current ? (
+            <div className="card now-card stack running">
+              <div className="spread">
+                <span className="badge badge-live">Now</span>
+                {tCurrent && (
+                  <span className={`timing mono ${tCurrent.isOverrunning ? "late" : ""}`}>
+                    <span>
+                      <Clock />
+                      Started {fmtTime(current.actualStart)}
+                      {tCurrent.startVarianceMinutes ? ` (${fmtDelta(tCurrent.startVarianceMinutes)})` : ""}
+                    </span>
+                    <span>{tCurrent.isOverrunning ? "Overrunning" : `ends ~${fmtTime(tCurrent.projectedEnd)}`}</span>
                   </span>
-                  <span>{tCurrent.isOverrunning ? "Overrunning" : `ends ~${fmtTime(tCurrent.projectedEnd)}`}</span>
-                </span>
-              )}
-            </div>
-            {current ? (
-              <>
-                <h2>{current.title}</h2>
-                {fileButtons(current)}
-                {!readOnly && <RemarksEditor eventId={event.id} itemId={current.id} value={current.remarks} label="Remarks" onError={onError} />}
-              </>
-            ) : (
-              <div className="muted">{next ? "Nothing is running yet." : "The program has finished."}</div>
-            )}
-            {!readOnly && !runsTheShow && <span className="muted small">The event's coordinators start and complete program items.</span>}
-            {!readOnly && runsTheShow && (
-              <div className="stack-sm">
-                {next ? (
-                  <button className="btn-primary btn-lg btn-block" disabled={busy !== null} onClick={() => void startItem(next)}>
-                    {current ? <Check /> : <Play />}
-                    {current ? "Complete & start next: " : "Start: "}
-                    {next.title}
-                  </button>
-                ) : (
-                  current && (
-                    <button className="btn-ok btn-lg btn-block" disabled={busy !== null} onClick={() => void completeCurrent()}>
-                      <Check />
-                      Complete “{current.title}”
-                    </button>
-                  )
                 )}
-                <label className="check-label small">
-                  <input
-                    type="checkbox"
-                    checked={autoShow}
-                    onChange={(e) => {
-                      setAutoShow(e.target.checked);
-                      savePref(AUTO_SHOW_KEY, e.target.checked ? "1" : "0");
-                    }}
-                  />
-                  Show the item&apos;s first file on screen when starting it
-                </label>
               </div>
-            )}
-          </div>
+              <h2>{current.title}</h2>
+              {fileButtons(current)}
+              {!readOnly && <RemarksEditor eventId={event.id} itemId={current.id} value={current.remarks} label="Remarks" onError={onError} />}
+              {!readOnly && !runsTheShow && <span className="muted small">The event&apos;s coordinators start and complete program items.</span>}
+              {runControls}
+            </div>
+          ) : (
+            runControls && next && <div className="start-next">{runControls}</div>
+          )}
 
           {/* the run of show: every item, with start / complete / edit */}
           <div className="stack" data-testid="run-of-show">
@@ -374,7 +376,7 @@ export function LivePanel({
                     {holding ? (
                       <button className="btn-ok btn-lg btn-block" disabled={busy !== null} onClick={() => send("return", { type: "RETURN_TO_EVENT" })}>
                         <Undo2 />
-                        Return to event
+                        Return to Event
                       </button>
                     ) : (
                       <div className="holding-row">
@@ -385,7 +387,7 @@ export function LivePanel({
                           onClick={() => send("hold", { type: "SHOW_HOLDING_SCREEN", message: holdMsg.trim() || undefined })}
                         >
                           <SquareStack />
-                          Show holding screen
+                          Show Holding Screen
                         </button>
                       </div>
                     )}
@@ -394,12 +396,13 @@ export function LivePanel({
                   <div className="notice">
                     <AlertTriangle />
                     <div className="alert-body stack-sm">
+                      <strong>Live Control</strong>
                       <span>Remote control through the platform is unavailable right now. Use live control on the venue network.</span>
                       <div className="row">
-                        {(device.controlUrls ?? []).map((u) => (
-                          <a key={u} className="btn btn-sm" href={u} target="_blank" rel="noreferrer">
+                        {(device.controlUrls ?? []).map((u, i, all) => (
+                          <a key={u} className="btn btn-sm" href={u} target="_blank" rel="noreferrer" title={new URL(u).host} aria-label={`Open portal (${new URL(u).host})`}>
                             <ExternalLink />
-                            Open live control · {new URL(u).host}
+                            {all.length > 1 ? `Open portal ${i + 1}` : "Open Portal"}
                           </a>
                         ))}
                         {!device.controlUrls?.length && <span>(address shown on the presentation computer)</span>}
@@ -466,7 +469,7 @@ function StageTimer({
     <div className="card stack">
       <div className="card-head">
         <h3>
-          <TimerIcon className="card-title-icon" /> Stage timer
+          <TimerIcon className="card-title-icon" /> Stage Timer
         </h3>
         <span className={`badge ${t.visible ? "badge-live" : "no-dot"}`}>{!t.visible ? "Hidden" : screen && shownOn.length ? `On ${shownOn.join(", ")}` : "On the projector"}</span>
       </div>
@@ -518,11 +521,11 @@ function StageTimer({
       <div className="spread">
         {shownHere ? (
           <button disabled={disabled} onClick={() => run("HIDE")}>
-            <EyeOff /> {screen ? `Hide from ${screen.label}` : "Hide from projector"}
+            <EyeOff /> {screen ? `Hide from ${screen.label}` : "Hide from Projector"}
           </button>
         ) : (
           <button className="btn-dark" disabled={disabled} onClick={() => run("SHOW")}>
-            <Eye /> {screen ? `Show on ${screen.label}` : "Show on projector"}
+            <Eye /> {screen ? `Show on ${screen.label}` : "Show on Projector"}
           </button>
         )}
         <div className="row">
@@ -541,7 +544,7 @@ function StageTimer({
         <div className="seg" role="group" aria-label="Timer style">
           {(["corner", "full"] as const).map((style) => (
             <button key={style} aria-pressed={t.style === style} disabled={disabled} onClick={() => run("UPDATE", { style })}>
-              {style === "corner" ? "Corner" : "Full screen"}
+              {style === "corner" ? "Corner" : "Full Screen"}
             </button>
           ))}
         </div>

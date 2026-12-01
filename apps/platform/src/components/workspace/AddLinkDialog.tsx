@@ -49,7 +49,7 @@ export function AddLinkDialog({ eventId, open, onClose, onAdded }: { eventId: st
         {open && (
           <form onSubmit={submit}>
             <div className="dialog-body">
-              <h3>Add a web link</h3>
+              <h3>Add a Web Link</h3>
               <p className="muted small">Shown live in the presentation window. Needs internet at the venue during the event.</p>
               {error && (
                 <div className="error">
@@ -73,7 +73,7 @@ export function AddLinkDialog({ eventId, open, onClose, onAdded }: { eventId: st
                 Cancel
               </button>
               <button className="btn-primary" disabled={busy}>
-                Add link
+                Add Link
               </button>
             </div>
           </form>

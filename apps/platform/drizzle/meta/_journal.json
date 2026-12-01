@@ -64,6 +64,27 @@
       "when": 1794856060218,
       "tag": "0008_event_transitions_only",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794859642811,
+      "tag": "0009_checklist_templates",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794904519467,
+      "tag": "0010_user_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794908128620,
+      "tag": "0011_checklist_template_images",
+      "breakpoints": true
     }
   ]
 }

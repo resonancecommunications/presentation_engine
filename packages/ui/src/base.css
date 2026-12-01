@@ -221,6 +221,7 @@ tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 55%, transpa
   justify-content: flex-start; border: 0; background: transparent; min-height: 38px;
   font-weight: 500; font-size: var(--text-sm); padding: 6px 10px; border-radius: var(--r-sm); color: var(--text);
 }
+.menu > a { display: flex; align-items: center; gap: 8px; text-decoration: none; }
 .menu > button:hover:not(:disabled), .menu > a:hover { background: var(--surface-2); text-decoration: none; }
 .menu > .danger { color: var(--danger-text); }
 .menu > hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }

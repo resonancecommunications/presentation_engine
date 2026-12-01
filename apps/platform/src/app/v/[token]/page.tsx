@@ -65,7 +65,7 @@ export default function ViewerInvitePage({ params }: { params: Promise<{ token: 
       <Wordmark />
       {closed ? (
         <div className="card stack">
-          <h1>Invite not valid</h1>
+          <h1>Invite Not Valid</h1>
           <div className="error" role="alert">
             <AlertCircle />
             <span>{closed}</span>
@@ -105,7 +105,7 @@ export default function ViewerInvitePage({ params }: { params: Promise<{ token: 
                 Signed in as <strong>{info.me.name}</strong>.
               </p>
               <button className="btn-primary btn-lg btn-block" disabled={busy} onClick={() => void join()}>
-                {busy ? "Joining…" : "Join the event"}
+                {busy ? "Joining…" : "Join the Event"}
                 {!busy && <ArrowRight />}
               </button>
             </div>
@@ -125,11 +125,11 @@ export default function ViewerInvitePage({ params }: { params: Promise<{ token: 
                 <span className="hint">At least 10 characters.</span>
               </label>
               <button className="btn-primary btn-lg btn-block" disabled={busy}>
-                {busy ? "Creating your account…" : "Create account and join"}
+                {busy ? "Creating Your Account…" : "Create Account and Join"}
                 {!busy && <ArrowRight />}
               </button>
               <p className="muted small" style={{ textAlign: "center" }}>
-                Already have an account? <a href={`/login?next=${encodeURIComponent(`/v/${token}`)}`}>Sign in</a>
+                Already have an account? <a href={`/login?next=${encodeURIComponent(`/v/${token}`)}`}>Sign In</a>
               </p>
             </form>
           )}

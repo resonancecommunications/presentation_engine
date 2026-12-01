@@ -4,8 +4,7 @@ import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { EventForm, toPayload, valuesFromEvent } from "@/components/EventForm";
-import { useMe } from "@/components/AppShell";
-import { PageHeader } from "@/components/ui";
+import { useMe, PageHeader } from "@/components/AppShell";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import type { EventRow } from "@/lib/types";
@@ -22,11 +21,11 @@ export default function NewEventPage() {
           <ChevronLeft /> Events
         </Link>
       </div>
-      <PageHeader title="New event" subtitle="Add the basics now. You can build the program and upload files next." />
+      <PageHeader title="New Event" subtitle="Add the basics now. You can build the program and upload files next." />
       <div className="card">
         <EventForm
           initial={initial}
-          submitLabel="Create event"
+          submitLabel="Create Event"
           onSubmit={async (v) => {
             const { event } = await api<{ event: EventRow }>("/api/events", { body: toPayload(v) });
             router.push(`/events/${event.id}`);

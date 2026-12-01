@@ -1,19 +1,18 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { AlertCircle, AlertTriangle, Monitor, MonitorCog, TabletSmartphone, Unlink } from "lucide-react";
+import { AlertCircle, AlertTriangle, Ban, Copy, Monitor, MonitorCog, TabletSmartphone, Trash2, Unlink } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
-import { useMe } from "@/components/AppShell";
+import { useMe, PageHeader } from "@/components/AppShell";
 import { fmtDateTime } from "@/lib/format";
 import type { DeviceRow, PairedController } from "@/lib/types";
-import { confirmDialog, PageHeader } from "@/components/ui";
+import { confirmDialog, Drawer, Menu } from "@/components/ui";
 
-/** Registration of presentation computers (Resonance Presentation Receiver). */
+/** Presentation devices (Resonance desktop app): status, paired tablets, revoke / delete, manual registration. */
 export default function DevicesPage() {
   const me = useMe();
   const [devices, setDevices] = useState<DeviceRow[]>([]);
-  const [name, setName] = useState("");
-  const [issued, setIssued] = useState<{ name: string; token: string } | null>(null);
+  const [registering, setRegistering] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -24,19 +23,6 @@ export default function DevicesPage() {
   useEffect(load, [load]);
 
   if (me?.role !== "admin") return <div className="error">Administrator access required.</div>;
-
-  async function register(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    try {
-      const r = await api<{ device: DeviceRow; token: string }>("/api/devices", { body: { name } });
-      setIssued({ name: r.device.name, token: r.token });
-      setName("");
-      load();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }
 
   async function revoke(d: DeviceRow) {
     if (
@@ -54,6 +40,26 @@ export default function DevicesPage() {
         method: "PATCH",
         body: { revoked: true },
       });
+      load();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function remove(d: DeviceRow) {
+    if (
+      !(await confirmDialog({
+        title: `Delete “${d.name}”?`,
+        message: d.revokedAt
+          ? "It is removed from this list for good."
+          : "It is revoked first: disconnected from the platform, its stored event files deleted and its tablets unpaired; events it was in get a new join PIN. Then it is removed from this list. To use it again, join an event from the desktop app.",
+        confirmLabel: "Delete Device",
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      await api(`/api/devices/${d.id}`, { method: "DELETE" });
       load();
     } catch (err) {
       setError(errorMessage(err));
@@ -81,38 +87,23 @@ export default function DevicesPage() {
     }
   }
 
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
-
   return (
     <div>
-      <PageHeader title="Presentation computers" subtitle="Computers running the Resonance desktop app. They join an event from the app with the event PIN (open joining in the event's Devices page); registering one here is only needed for setups without the app." />
+      <PageHeader
+        title="Presentation Devices"
+        subtitle="Computers running the Resonance desktop app. They join events with the event PIN."
+        actions={
+          <button className="btn-primary" onClick={() => setRegistering(true)} data-testid="register-device">
+            <MonitorCog />
+            Register Device
+          </button>
+        }
+      />
       <div className="stack-lg">
         {error && (
           <div className="error">
             <AlertCircle />
             <span>{error}</span>
-          </div>
-        )}
-
-        {issued && (
-          <div className="card stack" style={{ borderColor: "var(--accent)" }}>
-            <h3>Device token for “{issued.name}”</h3>
-            <div className="notice">
-              <AlertTriangle />
-              <span>
-                <strong>Copy this token now.</strong> It is shown only once. If it is lost, revoke the device and register it again.
-              </span>
-            </div>
-            <div className="token-box">{issued.token}</div>
-            <p className="muted small">On the presentation computer, run:</p>
-            <div className="token-box">
-              resonance-receiver configure --url {origin} --token {issued.token}
-            </div>
-            <div>
-              <button className="btn-primary" onClick={() => setIssued(null)}>
-                Done
-              </button>
-            </div>
           </div>
         )}
 
@@ -133,8 +124,8 @@ export default function DevicesPage() {
                   <td colSpan={5}>
                     <div className="empty">
                       <Monitor />
-                      <strong>No presentation computers yet</strong>
-                      <span>Register one below, then configure the Receiver app with its token.</span>
+                      <strong>No presentation devices yet</strong>
+                      <span>Computers appear here when they join an event from the desktop app. For setups without the app, use Register Device.</span>
                     </div>
                   </td>
                 </tr>
@@ -143,7 +134,7 @@ export default function DevicesPage() {
                 const tablets = d.revokedAt ? [] : (d.lastStatus?.paired ?? []).filter((c) => !c.operator);
                 return (
                   <Fragment key={d.id}>
-                    <tr>
+                    <tr data-testid="device-row">
                       <td>
                         <div className="row-nowrap" style={{ gap: 10 }}>
                           <span className="device-icon" style={{ width: 32, height: 32 }}>
@@ -156,11 +147,13 @@ export default function DevicesPage() {
                       <td className="muted">{d.lastSeenAt ? `${fmtDateTime(d.lastSeenAt)}${d.lastIp ? ` · ${d.lastIp}` : ""}` : "Never"}</td>
                       <td>{d.revokedAt ? <span className="badge s-archived">Revoked</span> : <span className="badge badge-ok">Active</span>}</td>
                       <td style={{ textAlign: "right" }}>
-                        {!d.revokedAt && (
-                          <button className="btn-sm btn-danger" onClick={() => revoke(d)}>
-                            Revoke
-                          </button>
-                        )}
+                        <Menu
+                          label={`Options for ${d.name}`}
+                          items={[
+                            !d.revokedAt && { label: "Revoke", icon: <Ban />, onSelect: () => void revoke(d) },
+                            { label: "Delete Device", icon: <Trash2 />, danger: true, separated: !d.revokedAt, onSelect: () => void remove(d) },
+                          ]}
+                        />
                       </td>
                     </tr>
                     {tablets.length > 0 && (
@@ -190,21 +183,101 @@ export default function DevicesPage() {
           </table>
         </div>
 
-        <form className="card stack-lg" onSubmit={register} style={{ maxWidth: 560 }}>
-          <div className="card-head">
-            <h3>
-              <MonitorCog className="card-title-icon" /> Register manually (advanced)
-            </h3>
-          </div>
-          <div className="add-row">
-            <label className="grow">
-              Name
-              <input required maxLength={120} value={name} placeholder="e.g. Main stage laptop" onChange={(e) => setName(e.target.value)} />
-            </label>
-            <button className="btn-primary">Register</button>
-          </div>
-        </form>
       </div>
+      <Drawer open={registering} onClose={() => setRegistering(false)} title="Register a Device" testId="register-drawer">
+        <RegisterDevice
+          onRegistered={load}
+          onClose={() => setRegistering(false)}
+        />
+      </Drawer>
     </div>
+  );
+}
+
+/**
+ * Advanced: registers a device by hand and shows its token once, for setups
+ * without the desktop app's "Join an event" (the Receiver CLI).
+ */
+function RegisterDevice({ onRegistered, onClose }: { onRegistered: () => void; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const [issued, setIssued] = useState<{ name: string; token: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const command = issued ? `resonance-receiver configure --url ${origin} --token ${issued.token}` : "";
+
+  async function register(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ device: DeviceRow; token: string }>("/api/devices", { body: { name } });
+      setIssued({ name: r.device.name, token: r.token });
+      onRegistered();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (issued) {
+    return (
+      <div className="drawer-panel" data-testid="device-token">
+        <div className="drawer-body">
+          <div className="notice">
+            <AlertTriangle />
+            <span>
+              <strong>Copy this token now.</strong> It is shown only once. If it is lost, delete “{issued.name}” and register it again.
+            </span>
+          </div>
+          <div className="stack-sm">
+            <span className="small strong">Device token for “{issued.name}”</span>
+            <div className="token-box">{issued.token}</div>
+          </div>
+          <div className="stack-sm">
+            <span className="small strong">On the presentation computer, run</span>
+            <div className="token-box">{command}</div>
+            <button type="button" className="btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => void navigator.clipboard?.writeText(command)}>
+              <Copy />
+              Copy Command
+            </button>
+          </div>
+        </div>
+        <div className="drawer-foot">
+          <button className="btn-primary" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <form className="drawer-panel" onSubmit={register}>
+      <div className="drawer-body">
+        <p className="muted small" style={{ margin: 0 }}>
+          Only needed for setups without the desktop app&apos;s “Join an event”. Registering gives a token for the Resonance Receiver command line.
+        </p>
+        {error && (
+          <div className="error">
+            <AlertCircle />
+            <span>{error}</span>
+          </div>
+        )}
+        <label>
+          Name
+          <input required autoFocus maxLength={120} value={name} placeholder="e.g. Main stage laptop" onChange={(e) => setName(e.target.value)} />
+        </label>
+      </div>
+      <div className="drawer-foot">
+        <button type="button" className="btn-ghost" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="btn-primary" disabled={busy}>
+          {busy ? "Registering…" : "Register"}
+        </button>
+      </div>
+    </form>
   );
 }

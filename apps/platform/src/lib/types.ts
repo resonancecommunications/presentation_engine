@@ -1,4 +1,4 @@
-import type { ChecklistSection, EventStatus, FileCategory, ItemStatus, SyncStatus, TimelineSummary, TimerState, UserRole } from "@resonance/shared";
+import type { ChecklistArt, ChecklistSection, EventStatus, FileCategory, ItemStatus, SyncStatus, TimelineSummary, TimerState, UserRole } from "@resonance/shared";
 
 /** JSON shapes returned by the API (dates arrive as ISO strings). */
 
@@ -7,11 +7,14 @@ export interface Me {
   email: string;
   name: string;
   role: UserRole;
+  /** Set when the user has a photo (Users page). */
+  photoUrl?: string | null;
 }
 
 export interface UserRow extends Me {
   isActive: boolean;
   createdAt: string;
+  photoUrl: string | null;
 }
 
 export interface EventRow {
@@ -142,6 +145,19 @@ export interface ChecklistRow {
   doneAt: string | null;
   doneByName: string | null;
   displayOrder: number;
+}
+
+export interface ChecklistTemplateRow {
+  id: string;
+  name: string;
+  description: string;
+  items: { section: ChecklistSection; title: string }[];
+  /** Built-in illustration (null: picked from the name); an uploaded image wins when set. */
+  art: ChecklistArt | null;
+  imageUrl: string | null;
+  displayOrder: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Workspace {

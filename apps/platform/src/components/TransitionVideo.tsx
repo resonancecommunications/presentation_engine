@@ -103,7 +103,7 @@ export function TransitionVideo({
                     <Menu
                       label={`More actions for ${video.originalName}`}
                       items={[
-                        { label: "Replace video", icon: <RefreshCw />, onSelect: () => input.current?.click() },
+                        { label: "Replace Video", icon: <RefreshCw />, onSelect: () => input.current?.click() },
                         { label: "Remove", icon: <Trash2 />, danger: true, separated: true, onSelect: () => void remove() },
                       ]}
                     />
@@ -128,12 +128,12 @@ export function TransitionVideo({
                 <Upload />
               </span>
               <div className="grow" style={{ minWidth: 0 }}>
-                <strong>{progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : "Upload the transition video"}</strong>
+                <strong>{progress !== null ? `Uploading… ${Math.round(progress * 100)}%` : "Upload the Transition Video"}</strong>
                 <div className="muted small">Drop it here or choose it. MP4, MOV or WebM; keep it short (2–5 seconds).</div>
               </div>
               <button className="btn-primary" disabled={progress !== null} onClick={() => input.current?.click()}>
                 <Upload />
-                Choose video
+                Choose Video
               </button>
             </div>
           )

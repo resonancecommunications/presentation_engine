@@ -52,7 +52,7 @@ export default function ReportPrintPage({ params }: { params: Promise<{ id: stri
       <div className="no-print spread" style={{ marginBottom: 18 }}>
         <Link href={`/events/${id}`} className="btn btn-ghost">
           <ChevronLeft />
-          Back to the event
+          Back to the Event
         </Link>
         <button className="btn-primary" onClick={() => window.print()}>
           <Printer />

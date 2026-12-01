@@ -31,7 +31,7 @@ function LoginForm() {
   return (
     <form className="stack-lg" onSubmit={submit}>
       <div className="stack-sm">
-        <h1>Sign in</h1>
+        <h1>Sign In</h1>
         <p className="muted">Welcome back. Sign in to run your events.</p>
       </div>
       {error && (
@@ -51,7 +51,7 @@ function LoginForm() {
         </label>
       </div>
       <button className="btn-primary btn-lg btn-block" disabled={busy}>
-        {busy ? "Signing in…" : "Sign in"}
+        {busy ? "Signing In…" : "Sign In"}
         {!busy && <ArrowRight />}
       </button>
     </form>

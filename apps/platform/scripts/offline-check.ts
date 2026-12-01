@@ -56,7 +56,7 @@ try {
   await page.goto(`${BASE}/login?next=/events/${event.id}`);
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign In" }).click();
   await page.getByRole("button", { name: /Start: Opening/ }).waitFor();
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
@@ -81,7 +81,7 @@ try {
   step("offline: Start → Opening running at once (1 change waiting)");
 
   await page.getByLabel("Remarks", { exact: true }).fill("Offline: lectern mic weak");
-  await page.getByRole("button", { name: "Save remarks" }).click();
+  await page.getByRole("button", { name: "Save Remarks" }).click();
   await page.getByTestId("sync-badge").filter({ hasText: "2 changes waiting" }).waitFor();
   await page.getByRole("tab", { name: /Checklist/ }).click();
   await page.locator(".check-row input[type=checkbox]").first().check();

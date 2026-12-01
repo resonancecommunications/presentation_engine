@@ -1,17 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Mail, Pencil, Phone, Plus, QrCode, RefreshCw, Trash2, UsersRound, X } from "lucide-react";
+import { useState } from "react";
+import { ArrowDown, ArrowUp, Mail, Pencil, Phone, Plus, Trash2, UsersRound } from "lucide-react";
 import { CONTACT_ROLE_SUGGESTIONS } from "@resonance/shared";
-import { TopbarActions, useMe } from "@/components/AppShell";
-import { confirmDialog } from "@/components/ui";
+import { TopbarActions } from "@/components/AppShell";
+import { confirmDialog, Menu } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
-import type { ContactRow, ViewerRow } from "@/lib/types";
+import type { ContactRow } from "@/lib/types";
 
-/**
- * People at the event: contacts with their roles (tap to call or email), and —
- * for administrators — the viewers who joined by QR code.
- */
+/** People at the event: contacts with their roles (tap to call or email). Viewers are on the Devices page. */
 export function PeoplePanel({
   eventId,
   contacts,
@@ -25,7 +22,6 @@ export function PeoplePanel({
   onChanged: () => Promise<void> | void;
   onError: (m: string) => void;
 }) {
-  const me = useMe();
   const [editing, setEditing] = useState<ContactRow | "new" | null>(null);
 
   async function move(i: number, dir: -1 | 1) {
@@ -52,84 +48,71 @@ export function PeoplePanel({
 
   return (
     <div className="stack-lg">
-      <section className="stack">
-        <div className="row">
-          <h3 className="grow">Contacts</h3>
-          {canEdit && (
-            <TopbarActions>
-              <button className="btn-primary" onClick={() => setEditing("new")} disabled={editing !== null}>
-                <Plus />
-                Add contact
-              </button>
-            </TopbarActions>
-          )}
+      {canEdit && (
+        <TopbarActions>
+          <button className="btn-primary" onClick={() => setEditing("new")} disabled={editing !== null}>
+            <Plus />
+            Add Contact
+          </button>
+        </TopbarActions>
+      )}
+      {editing === "new" && <ContactForm eventId={eventId} onDone={async () => (setEditing(null), await onChanged())} onCancel={() => setEditing(null)} onError={onError} />}
+      {contacts.length === 0 && editing !== "new" ? (
+        <div className="card empty">
+          <UsersRound />
+          <strong>No contacts yet</strong>
+          <span>{canEdit ? "Add the people running the event — stage manager, AV technician, client, venue — with their phone numbers." : "The coordinator hasn't added contacts yet."}</span>
         </div>
-        {editing === "new" && <ContactForm eventId={eventId} onDone={async () => (setEditing(null), await onChanged())} onCancel={() => setEditing(null)} onError={onError} />}
-        {contacts.length === 0 && editing !== "new" ? (
-          <div className="card empty">
-            <UsersRound />
-            <strong>No contacts yet</strong>
-            <span>{canEdit ? "Add the people running the event — stage manager, AV technician, client, venue — with their phone numbers." : "The coordinator hasn't added contacts yet."}</span>
-          </div>
-        ) : (
-          <div className="contact-grid" data-testid="contacts">
+      ) : (
+        contacts.length > 0 && (
+          <div className="contact-list" data-testid="contacts">
             {contacts.map((c, i) =>
               editing !== "new" && editing?.id === c.id ? (
-                <ContactForm key={c.id} eventId={eventId} contact={c} onDone={async () => (setEditing(null), await onChanged())} onCancel={() => setEditing(null)} onError={onError} />
+                <div key={c.id} className="contact-row is-editing">
+                  <ContactForm eventId={eventId} contact={c} onDone={async () => (setEditing(null), await onChanged())} onCancel={() => setEditing(null)} onError={onError} />
+                </div>
               ) : (
-                <article key={c.id} className="card contact">
-                  <div className="row-nowrap">
-                    <span className="avatar">{c.name.slice(0, 1).toUpperCase()}</span>
-                    <div className="grow" style={{ minWidth: 0 }}>
-                      <strong className="truncate" style={{ display: "block" }}>
-                        {c.name}
-                      </strong>
-                      <div className="muted small">{[c.role, c.organization].filter(Boolean).join(" · ") || "—"}</div>
+                <article key={c.id} className="contact-row">
+                  <span className="avatar">{c.name.slice(0, 1).toUpperCase()}</span>
+                  <div className="contact-who">
+                    <div className="row-nowrap" style={{ gap: 8, minWidth: 0 }}>
+                      <strong className="truncate">{c.name}</strong>
+                      {c.role && <span className="badge no-dot">{c.role}</span>}
                     </div>
+                    {(c.organization || c.notes) && <div className="muted small contact-meta">{[c.organization, c.notes].filter(Boolean).join(" · ")}</div>}
                   </div>
-                  {(c.phone || c.email) && (
-                    <div className="row contact-actions">
-                      {c.phone && (
-                        <a className="btn btn-sm" href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>
-                          <Phone />
-                          {c.phone}
-                        </a>
-                      )}
-                      {c.email && (
-                        <a className="btn btn-sm" href={`mailto:${c.email}`}>
-                          <Mail />
-                          {c.email}
-                        </a>
-                      )}
-                    </div>
-                  )}
-                  {c.notes && <p className="small text-2" style={{ margin: 0 }}>{c.notes}</p>}
+                  <div className="contact-actions">
+                    {c.phone && (
+                      <a className="btn btn-sm" href={`tel:${c.phone.replace(/[^\d+]/g, "")}`}>
+                        <Phone />
+                        {c.phone}
+                      </a>
+                    )}
+                    {c.email && (
+                      <a className="btn btn-sm" href={`mailto:${c.email}`} title={c.email}>
+                        <Mail />
+                        <span className="truncate">{c.email}</span>
+                      </a>
+                    )}
+                    {!c.phone && !c.email && <span className="muted small">No phone or email</span>}
+                  </div>
                   {canEdit && (
-                    <div className="row-nowrap contact-edit">
-                      <button className="btn-sm btn-ghost btn-icon" aria-label="Move up" disabled={i === 0} onClick={() => void move(i, -1)}>
-                        <ArrowUp />
-                      </button>
-                      <button className="btn-sm btn-ghost btn-icon" aria-label="Move down" disabled={i === contacts.length - 1} onClick={() => void move(i, 1)}>
-                        <ArrowDown />
-                      </button>
-                      <span className="grow" />
-                      <button className="btn-sm btn-ghost" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
-                        <Pencil />
-                        Edit
-                      </button>
-                      <button className="btn-sm btn-ghost btn-icon" aria-label={`Remove ${c.name}`} onClick={() => void remove(c)}>
-                        <Trash2 />
-                      </button>
-                    </div>
+                    <Menu
+                      label={`Options for ${c.name}`}
+                      items={[
+                        { label: "Edit Contact", icon: <Pencil />, onSelect: () => setEditing(c) },
+                        i > 0 && { label: "Move Up", icon: <ArrowUp />, onSelect: () => void move(i, -1) },
+                        i < contacts.length - 1 && { label: "Move Down", icon: <ArrowDown />, onSelect: () => void move(i, 1) },
+                        { label: "Remove Contact", icon: <Trash2 />, danger: true, separated: true, onSelect: () => void remove(c) },
+                      ]}
+                    />
                   )}
                 </article>
               ),
             )}
           </div>
-        )}
-      </section>
-
-      {me?.role === "admin" && <ViewersSection eventId={eventId} onError={onError} />}
+        )
+      )}
     </div>
   );
 }
@@ -193,113 +176,14 @@ function ContactForm({ eventId, contact, onDone, onCancel, onError }: { eventId:
           <option key={r} value={r} />
         ))}
       </datalist>
-      <div className="row">
-        <button className="btn-primary" type="submit" disabled={busy}>
-          {busy ? "Saving…" : contact ? "Save" : "Add contact"}
-        </button>
+      <div className="editor-actions">
         <button type="button" className="btn-ghost" onClick={onCancel}>
           Cancel
         </button>
+        <button className="btn-primary" type="submit" disabled={busy}>
+          {busy ? "Saving…" : contact ? "Save" : "Add Contact"}
+        </button>
       </div>
     </form>
-  );
-}
-
-interface InviteStatus {
-  open: boolean;
-  token?: string | null;
-  openedAt: string | null;
-}
-
-/** Administrators: the QR code viewers scan to join, and the viewers who joined. */
-function ViewersSection({ eventId, onError }: { eventId: string; onError: (m: string) => void }) {
-  const [invite, setInvite] = useState<InviteStatus | null>(null);
-  const [viewers, setViewers] = useState<ViewerRow[] | null>(null);
-  const [qr, setQr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const [i, v] = await Promise.all([api<{ invite: InviteStatus }>(`/api/events/${eventId}/viewers/invite`), api<{ viewers: ViewerRow[] }>(`/api/events/${eventId}/viewers`)]);
-      setInvite(i.invite);
-      setViewers(v.viewers);
-    } catch (err) {
-      onError(errorMessage(err));
-    }
-  }, [eventId, onError]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const link = invite?.token ? `${window.location.origin}/v/${invite.token}` : null;
-  useEffect(() => {
-    if (!link) return setQr(null);
-    let live = true;
-    void import("qrcode").then((QR) =>
-      QR.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#03140f", light: "#ffffff" } }).then((s) => live && setQr(s)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [link]);
-
-  async function act(method: "POST" | "DELETE", renew = false) {
-    if (renew && !(await confirmDialog({ title: "Make a new QR code?", message: "The current QR code and link stop working. Viewers who already joined keep their access.", confirmLabel: "New code" }))) return;
-    setBusy(true);
-    try {
-      setInvite((await api<{ invite: InviteStatus }>(`/api/events/${eventId}/viewers/invite`, { method, ...(renew ? { body: { renew: true } } : {}) })).invite);
-    } catch (err) {
-      onError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="stack" data-testid="viewers">
-      <div className="row">
-        <h3 className="grow">Viewers</h3>
-        {invite?.open ? (
-          <>
-            <button className="btn-sm" disabled={busy} onClick={() => void act("POST", true)}>
-              <RefreshCw />
-              New code
-            </button>
-            <button className="btn-sm btn-ghost" disabled={busy} onClick={() => void act("DELETE")}>
-              <X />
-              Close invite
-            </button>
-          </>
-        ) : (
-          <button className="btn-primary" disabled={busy || !invite} onClick={() => void act("POST")}>
-            <QrCode />
-            Invite viewers
-          </button>
-        )}
-      </div>
-      <p className="muted small">Viewers see this event's program, people and updates, and can post updates. They can't change anything or control the screens.</p>
-      {invite?.open && link && (
-        <div className="card invite-card">
-          {/* Generated here from the link, by the qrcode library. */}
-          <div className="share-qr" role="img" aria-label="QR code to join as a viewer" dangerouslySetInnerHTML={qr ? { __html: qr } : undefined} data-testid="viewer-qr" />
-          <div className="stack-sm" style={{ minWidth: 0 }}>
-            <strong>Scan to join as a viewer</strong>
-            <span className="muted small">Show this code on screen or print it. People scan it with their phone camera, create a viewer account (or sign in) and land on this event.</span>
-            <code className="invite-link" data-testid="viewer-link">
-              {link}
-            </code>
-            <button className="btn-sm" onClick={() => void navigator.clipboard?.writeText(link)}>
-              Copy link
-            </button>
-          </div>
-        </div>
-      )}
-      {viewers && viewers.length > 0 && (
-        <p className="muted small" data-testid="viewer-count">
-          {viewers.length === 1 ? "1 viewer has joined" : `${viewers.length} viewers have joined`}. See them and their devices in the Devices tab.
-        </p>
-      )}
-    </section>
   );
 }

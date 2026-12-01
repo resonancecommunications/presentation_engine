@@ -64,7 +64,7 @@ export function RemarksEditor({
       </label>
       <div className="row">
         <button className={`btn-sm ${dirty ? "btn-primary" : ""}`} disabled={disabled || !dirty} onClick={() => void save()}>
-          Save remarks
+          Save Remarks
         </button>
         {saved && <span className="small muted">Saved{syncEngine.state.online ? "" : " on this device — syncs when online"}</span>}
       </div>

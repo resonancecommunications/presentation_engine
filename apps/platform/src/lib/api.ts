@@ -14,10 +14,12 @@ export class ApiError extends Error {
 }
 
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  // A Blob (e.g. a photo) is sent as-is with its own type; anything else as JSON.
+  const raw = typeof Blob !== "undefined" && init.body instanceof Blob ? init.body : null;
   const res = await fetch(path, {
     method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-    headers: init.body === undefined ? undefined : { "content-type": "application/json" },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    headers: init.body === undefined ? undefined : { "content-type": raw ? raw.type || "application/octet-stream" : "application/json" },
+    body: init.body === undefined ? undefined : raw ?? JSON.stringify(init.body),
     credentials: "same-origin",
     cache: "no-store",
   });

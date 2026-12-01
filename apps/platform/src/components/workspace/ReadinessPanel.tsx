@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { TopbarActions } from "@/components/AppShell";
 import type { ReadinessReport } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
-import { CheckCircle2, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, HardDriveDownload, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 
 /** Pre-event readiness check: what blocks the start (errors) and what deserves a look (warnings). */
 export function ReadinessPanel({ eventId, compact = false, onError }: { eventId: string; compact?: boolean; onError: (m: string) => void }) {
@@ -52,11 +53,35 @@ export function ReadinessPanel({ eventId, compact = false, onError }: { eventId:
 
   return (
     <div className="card stack">
+      {!compact && (
+        <TopbarActions>
+          <button className="btn-primary" disabled={verifying} onClick={() => void verify()} title="Ask the presentation computers to sync and verify this event's files">
+            <HardDriveDownload />
+            {verifying ? "Requested…" : "Sync & Verify Files"}
+          </button>
+        </TopbarActions>
+      )}
       <div className="card-head">
-        <h3>
-          <ShieldCheck className="card-title-icon" /> Readiness
-        </h3>
-        <span className="muted xsmall">Checked {fmtTime(report.checkedAt)}</span>
+        <div className="stack-sm" style={{ gap: 2 }}>
+          <h3>
+            <ShieldCheck className="card-title-icon" /> Readiness
+          </h3>
+          <span className="muted xsmall readiness-checked">Last checked {fmtTime(report.checkedAt)}</span>
+        </div>
+        <div className="row-nowrap" style={{ gap: 6 }}>
+          {!compact && (
+            <>
+              <button className="btn-ghost btn-sm" onClick={() => setShowOk((s) => !s)} aria-pressed={showOk}>
+                {showOk ? <EyeOff /> : <Eye />}
+                {showOk ? "Hide Passed Checks" : `Show Passed Checks (${report.counts.ok})`}
+              </button>
+              <button className="btn-sm" onClick={() => void load()}>
+                <RefreshCw />
+                Re-check
+              </button>
+            </>
+          )}
+        </div>
       </div>
       <div className={`ready-banner ${report.ready ? "yes" : "no"}`}>
         {report.ready ? <CheckCircle2 /> : <XCircle />}
@@ -75,20 +100,6 @@ export function ReadinessPanel({ eventId, compact = false, onError }: { eventId:
         </div>
       ))}
       {compact && problems.length > shown.length && <div className="muted small">+ {problems.length - shown.length} more on the Live page</div>}
-      {!compact && (
-        <div className="row">
-          <button onClick={() => void load()}>
-            <RefreshCw />
-            Re-check
-          </button>
-          <button className="btn-primary" disabled={verifying} onClick={() => void verify()}>
-            {verifying ? "Requested…" : "Sync & verify files on presentation computers"}
-          </button>
-          <button className="btn-ghost btn-sm" onClick={() => setShowOk((s) => !s)}>
-            {showOk ? "Hide passed checks" : `Show passed checks (${report.counts.ok})`}
-          </button>
-        </div>
-      )}
     </div>
   );
 }

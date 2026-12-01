@@ -1,7 +1,7 @@
 "use client";
 
-import { MoreHorizontal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { MoreHorizontal, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** Resonance signal mark: a source with two resonance rings, in brand teal. */
 export function Mark({ size = 18 }: { size?: number }) {
@@ -62,6 +62,51 @@ export function Menu({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // The popup is positioned against the viewport (fixed), so scrolling tables
+  // and cards with overflow never clip it.
+  const [pos, setPos] = useState<React.CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return setPos(null);
+    /** Places the popup under (or above) the button, inside the window. False when the button is off screen. */
+    const place = () => {
+      const b = button.current?.getBoundingClientRect();
+      const m = menu.current;
+      if (!b || !m) return false;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      if (b.bottom < 0 || b.top > vh) return false;
+      const below = vh - b.bottom - 12;
+      const above = b.top - 12;
+      const up = m.scrollHeight > below && above > below;
+      const maxHeight = Math.max(120, up ? above : below);
+      const height = Math.min(m.scrollHeight, maxHeight);
+      const width = m.offsetWidth;
+      // Open towards the middle of the screen: from the button's left edge on the left half, its right edge otherwise.
+      const left = Math.min(Math.max(8, b.left + b.width / 2 < vw / 2 ? b.left : b.right - width), vw - width - 8);
+      setPos({ position: "fixed", left, right: "auto", top: up ? b.top - 6 - height : b.bottom + 6, maxHeight, overflowY: "auto" });
+      return true;
+    };
+    place();
+    // Follow the button when the page or a container scrolls, or the window resizes; close once it is scrolled off screen.
+    let frame = 0;
+    const follow = (e: Event) => {
+      if (e.target instanceof Node && menu.current?.contains(e.target)) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        // Scrolled away: close. A resize only moves it (the button may be briefly off screen).
+        if (!place() && e.type === "scroll") setOpen(false);
+      });
+    };
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+    };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent | KeyboardEvent) => {
@@ -77,11 +122,11 @@ export function Menu({
   const list = items.filter((i): i is MenuItem => !!i);
   return (
     <div className="menu-wrap" ref={ref}>
-      <button type="button" className={triggerClass} aria-label={trigger ? undefined : label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={button} type="button" className={triggerClass} aria-label={trigger ? undefined : label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {trigger ?? <MoreHorizontal />}
       </button>
       {open && (
-        <div className="menu" role="menu">
+        <div ref={menu} className="menu" role="menu" style={pos ?? { position: "fixed", top: 0, left: 0, right: "auto", visibility: "hidden" }}>
           {list.map((i) => [
             i.separated ? <hr key={`${i.label}-sep`} /> : null,
             i.href ? (
@@ -202,18 +247,6 @@ export function DialogHost() {
 }
 
 /** Page title block used at the top of each admin page. */
-export function PageHeader({ title, subtitle, actions }: { title: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode }) {
-  return (
-    <div className="page-header">
-      <div className="stack-sm">
-        <h1>{title}</h1>
-        {subtitle && <p className="muted">{subtitle}</p>}
-      </div>
-      {actions && <div className="row">{actions}</div>}
-    </div>
-  );
-}
-
 /** Two-letter initials for avatars. */
 export const initials = (name: string) =>
   name
@@ -222,3 +255,47 @@ export const initials = (name: string) =>
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";
+
+/** A person's photo, or their initials when they have none. */
+export function Avatar({ name, photoUrl, size }: { name: string; photoUrl?: string | null; size?: number }) {
+  const style = size ? { width: size, height: size, fontSize: Math.max(11, Math.round(size / 3)) } : undefined;
+  return photoUrl ? (
+    // eslint-disable-next-line @next/next/no-img-element -- small authenticated images, not worth next/image
+    <img className="avatar avatar-photo" src={photoUrl} alt="" style={style} />
+  ) : (
+    <span className="avatar" style={style} aria-hidden="true">
+      {initials(name)}
+    </span>
+  );
+}
+
+/** A panel that slides in from the right (a modal <dialog>); content mounts only while open. */
+export function Drawer({ open, onClose, title, children, testId }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode; testId?: string }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open && !ref.current?.open) ref.current?.showModal();
+    if (!open && ref.current?.open) ref.current.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      className="drawer"
+      onClose={onClose}
+      onClick={(e) => e.target === ref.current && onClose()}
+      aria-label={title}
+      data-testid={testId}
+    >
+      {open && (
+        <div className="drawer-panel">
+          <div className="drawer-head">
+            <h2>{title}</h2>
+            <button type="button" className="btn-ghost btn-icon btn-sm" aria-label="Close" onClick={onClose}>
+              <X />
+            </button>
+          </div>
+          {children}
+        </div>
+      )}
+    </dialog>
+  );
+}

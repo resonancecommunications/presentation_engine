@@ -1,5 +1,5 @@
 import { and, asc, eq, max } from "drizzle-orm";
-import { DEFAULT_CHECKLIST, type ChecklistSection } from "@resonance/shared";
+import { DEFAULT_CHECKLIST, type ChecklistSection, type ChecklistTemplateItem } from "@resonance/shared";
 import type { Db } from "@/db/client";
 import { checklistItems, users } from "@/db/schema";
 import { notFound } from "@/server/errors";
@@ -42,15 +42,18 @@ export async function addChecklistItem(db: Db, user: SessionUser, eventId: strin
   return row!.id;
 }
 
-/** Adds the starter checklist, skipping titles the event already has. */
-export async function addDefaultChecklist(db: Db, user: SessionUser, eventId: string) {
+/** Adds a starter checklist (a template's items, or the general list), skipping titles the event already has. */
+export async function addDefaultChecklist(db: Db, user: SessionUser, eventId: string, template?: { items: ChecklistTemplateItem[]; name: string }) {
   assertEditable(await getEvent(db, eventId));
   const existing = new Set((await listChecklist(db, eventId)).map((i) => i.title.toLowerCase()));
-  const toAdd = DEFAULT_CHECKLIST.filter((d) => !existing.has(d.title.toLowerCase()));
+  const seen = new Set<string>();
+  const toAdd = (template?.items ?? DEFAULT_CHECKLIST).filter(
+    (d) => !existing.has(d.title.toLowerCase()) && !seen.has(d.title.toLowerCase()) && seen.add(d.title.toLowerCase()),
+  );
   let order = await nextOrder(db, eventId);
   if (toAdd.length) {
     await db.insert(checklistItems).values(toAdd.map((d) => ({ eventId, section: d.section, title: d.title, displayOrder: order++ })));
-    await logActivity(db, eventId, user.id, "checklist.template_added", { count: toAdd.length });
+    await logActivity(db, eventId, user.id, "checklist.template_added", { count: toAdd.length, ...(template ? { template: template.name } : {}) });
   }
   return toAdd.length;
 }

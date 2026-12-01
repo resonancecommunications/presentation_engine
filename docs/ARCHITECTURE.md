@@ -275,9 +275,13 @@ an offline equivalent (`POST /api/events/:id/verify` on the receiver).
 
 ### ADR-21 Execution checklist
 `checklist_items` per event, in three sections (before / during / after),
-with who ticked what and when (also in the activity log). A starter template
-(`DEFAULT_CHECKLIST` in shared) can be added and edited; ticks update
-optimistically in the UI.
+with who ticked what and when (also in the activity log). An empty event's
+checklist starts from a **checklist template** chosen by type of event
+(`checklist_templates`, edited on the Checklists page in the main nav; migration
+0009 seeds `CHECKLIST_TEMPLATE_PRESETS` from shared). The items are copied, so
+editing a template never changes events that already have a checklist. Items are
+renamed by clicking their text; ticks update optimistically in the UI and the
+progress shows as a ring before the page title.
 
 ### ADR-22 Offline coordinator app: outbox of timestamped operations
 The coordinator app is an installable PWA (`app/manifest.ts`, `public/sw.js`).
@@ -320,7 +324,7 @@ network.
 
 ## Data model
 
-- `users` — email (unique, lower-cased), name, scrypt hash, role, is_active
+- `users` — email (unique, lower-cased), name, scrypt hash, role, is_active, photo (file storage key, resized to 256px in the browser)
 - `sessions` — sha256(token), user, expiry, last seen
 - `events` — title, description, venue, starts_at/ends_at, status, coordinator,
   remarks, went_live_at, completed_at, version
@@ -334,6 +338,7 @@ network.
 - `device_file_status` — latest reported state of each file on each device
 - `event_devices` — presentation computers assigned to each event
 - `checklist_items` — per-event execution checklist (section, done by/at, done_changed_at)
+- `checklist_templates` — checklists by type of event (name, description, items as JSON, picture: built-in `art` or an uploaded image), copied into events
 - `sync_ops` — applied offline operations: opId (idempotency), who, kind, payload, occurred/received, result
 - `program_items.status_changed_at`, `events.status_changed_at` — when the current status was set (sync ordering)
 
@@ -346,7 +351,9 @@ All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 | POST | `/api/auth/login` · `/api/auth/logout` · `/api/auth/password` | |
 | GET | `/api/auth/me` | |
 | GET / POST | `/api/users` | list: any user · create: admin |
-| PATCH | `/api/users/:id` | admin: activate/deactivate |
+| PATCH / DELETE | `/api/users/:id` | admin: edit name, email, role, activation · delete (not yourself, not the last active admin) |
+| PUT | `/api/users/:id/password` | admin: set a user's password (they are signed out everywhere) |
+| GET / PUT / DELETE | `/api/users/:id/photo` | photo (any member) · set: image body, admin · remove: admin |
 | GET / POST | `/api/events` | `?status=` `?includeArchived=true` |
 | GET / PATCH / DELETE | `/api/events/:id` | GET returns workspace (event + items + timeline) |
 | POST | `/api/events/:id/status` | lifecycle transition |
@@ -362,7 +369,7 @@ All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 | PUT | `/api/events/:id/items/:itemId/files` | ordered `{ fileIds }` |
 | GET | `/api/events/:id/manifest` | user **or device** |
 | GET / POST | `/api/devices` | list · register (admin, returns token once) |
-| PATCH | `/api/devices/:id` | `{ revoked: true }` (admin) |
+| PATCH / DELETE | `/api/devices/:id` | `{ revoked: true }` (admin) · delete (admin; revoked first, so the app clears its files) |
 | GET / PUT | `/api/events/:id/devices` | assigned presentation computers (with online status) |
 | GET | `/api/devices/me` | device only |
 | GET | `/api/devices/me/events` | device only: assigned events |
@@ -370,7 +377,10 @@ All endpoints are JSON; errors are `{ error: { code, message, details? } }`.
 | POST | `/api/devices/sync-report` | device only |
 | GET / POST | `/api/events/:id/checklist` | list · add |
 | PATCH / DELETE | `/api/events/:id/checklist/:itemId` | tick / rename / move · remove |
-| POST | `/api/events/:id/checklist/defaults` | add starter checklist |
+| POST | `/api/events/:id/checklist/defaults` | add starter checklist (`{templateId}`; general list without) |
+| GET / POST | `/api/checklist-templates` | checklist templates · create |
+| GET / PUT / DELETE | `/api/checklist-templates/:id` | one template · replace · delete |
+| GET / PUT | `/api/checklist-templates/:id/image` | the uploaded image · change the picture: `{ art }` (built-in illustration, null = from the name) or an image body |
 | GET | `/api/events/:id/readiness` | readiness report |
 | POST | `/api/events/:id/readiness/verify` | queue sync + verify on assigned receivers |
 | POST | `/api/events/:id/devices/:deviceId/commands` | relayed presentation command → receiver ack |

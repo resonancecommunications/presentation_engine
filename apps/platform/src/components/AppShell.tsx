@@ -4,12 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, LogOut, Menu as MenuIcon, MonitorSmartphone, Users } from "lucide-react";
+import { CalendarDays, ListChecks, LogOut, Menu as MenuIcon, MonitorSmartphone, Users } from "lucide-react";
 import { USER_ROLE_LABELS } from "@resonance/shared";
 import { api, ApiError } from "@/lib/api";
 import type { Me } from "@/lib/types";
 import { SyncBadge } from "./SyncBadge";
-import { DialogHost, initials, Wordmark } from "./ui";
+import { Avatar, confirmDialog, DialogHost, Wordmark } from "./ui";
 
 const ME_KEY = "resonance.me";
 
@@ -34,6 +34,24 @@ const TopbarActionsContext = createContext<HTMLElement | null>(null);
 export function TopbarActions({ children }: { children: React.ReactNode }) {
   const el = useContext(TopbarActionsContext);
   return el ? createPortal(children, el) : null;
+}
+
+/**
+ * A page's title, in the title bar across the top (sticky), with its main
+ * actions on the right. Pages in the main nav use it so they all look the same.
+ */
+export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
+  const setTopbar = useSetTopbar();
+  useEffect(() => {
+    setTopbar(
+      <div className="view-head" data-testid="view-title">
+        <h1>{title}</h1>
+        {subtitle && <span className="view-sub">{subtitle}</span>}
+      </div>,
+    );
+  }, [setTopbar, title, subtitle]);
+  useEffect(() => () => setTopbar(null), [setTopbar]);
+  return actions ? <TopbarActions>{actions}</TopbarActions> : null;
 }
 
 /** Authenticated page frame: loads the current user (redirects to /login on 401). */
@@ -72,6 +90,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => setNavOpen(false), [pathname]);
+
+  async function confirmLogout() {
+    if (!(await confirmDialog({ title: "Sign out?", message: "You'll need your email and password to sign in again.", confirmLabel: "Sign Out" }))) return;
+    await logout();
+  }
 
   async function logout() {
     await api("/api/auth/logout", { method: "POST" }).catch(() => {});
@@ -118,7 +141,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <aside className="sidebar" aria-label="Main navigation">
           <Wordmark href="/events" />
           <nav className="nav">
+            <div className="nav-label eyebrow">Operations</div>
             {link("/events", "Events", <CalendarDays />)}
+            {me.role !== "viewer" && link("/checklists", "Checklists", <ListChecks />)}
             {me.role === "admin" && (
               <>
                 <div className="nav-label eyebrow">Administration</div>
@@ -128,18 +153,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </nav>
           <div className="sidebar-foot">
-            <div className="row-nowrap">
-              <Link href="/account" className="user-chip grow">
-                <span className="avatar">{initials(me.name)}</span>
-                <span className="who">
-                  <strong className="truncate">{me.name}</strong>
-                  <span>{USER_ROLE_LABELS[me.role]}</span>
-                </span>
-              </Link>
-              <button className="btn-ghost btn-icon btn-sm" onClick={logout} aria-label="Sign out" title="Sign out">
-                <LogOut />
-              </button>
-            </div>
+            {/* The signed-in user and the sign-out icon in one box; hovered (or focused) it becomes the Sign Out button. */}
+            <button type="button" className="user-chip account-chip" onClick={() => void confirmLogout()} aria-label={`Sign out (${me.name}, ${USER_ROLE_LABELS[me.role]})`} data-testid="account-chip">
+              <Avatar name={me.name} photoUrl={me.photoUrl} />
+              <span className="who">
+                <strong className="truncate">{me.name}</strong>
+                <span>{USER_ROLE_LABELS[me.role]}</span>
+              </span>
+              <span className="signout-text" aria-hidden="true">
+                Sign Out
+              </span>
+              <LogOut className="signout-icon" aria-hidden="true" />
+            </button>
           </div>
         </aside>
 

@@ -146,7 +146,7 @@ function LiveControl({ device: d, eventId }: { device: EventDeviceRow; eventId: 
         <span className="muted small">The presentation computer is not connected to the platform right now. On the venue network, open live control and pair with the PIN shown on the computer.</span>
         <div className="row">
           {(d.controlUrls ?? []).map((u) => (
-            <a key={u} className="btn" href={u} target="_blank" rel="noreferrer">
+            <a key={u} className="btn control-link" href={u} target="_blank" rel="noreferrer">
               <ExternalLink />
               {new URL(u).host}
             </a>
@@ -170,11 +170,11 @@ function LiveControl({ device: d, eventId }: { device: EventDeviceRow; eventId: 
       <div className="row">
         <button className="btn-dark" onClick={() => void openHere()} disabled={busy !== null} data-testid="open-live-control">
           <ExternalLink />
-          {busy === "open" ? "Opening…" : "Open live control"}
+          {busy === "open" ? "Opening…" : "Open Live Control"}
         </button>
         <button onClick={() => void openShare()} disabled={busy !== null} data-testid="share-live-control">
           <QrCode />
-          {busy === "share" ? "Getting the code…" : "Share to device"}
+          {busy === "share" ? "Getting the Code…" : "Share to Device"}
         </button>
       </div>
       {error && (
@@ -207,7 +207,7 @@ function ShareDialog({ device, pin, link, onClose }: { device: string; pin: stri
     <dialog ref={ref} className="dialog share-dialog" onCancel={(e) => (e.preventDefault(), onClose())} data-testid="share-dialog">
       <div className="dialog-body stack">
         <div className="row">
-          <h3 className="grow">Share live control</h3>
+          <h3 className="grow">Share Live Control</h3>
           <button className="btn-ghost btn-sm" onClick={onClose} aria-label="Close">
             <X />
           </button>
@@ -366,7 +366,7 @@ export function JoinCard({ eventId, readOnly, onError }: { eventId: string; read
     <div className="card stack" data-testid="join-card">
       <div className="card-head">
         <h3>
-          <LogIn className="card-title-icon" /> Join from the desktop app
+          <LogIn className="card-title-icon" /> Join from the Desktop App
         </h3>
         <span className={`badge ${join.open ? "badge-ok" : "no-dot"}`}>{join.open ? "Open" : "Closed"}</span>
       </div>
@@ -389,7 +389,7 @@ export function JoinCard({ eventId, readOnly, onError }: { eventId: string; read
                 New PIN
               </button>
               <button className="btn-sm btn-ghost" disabled={busy} onClick={() => void act("DELETE")}>
-                Close joining
+                Close Joining
               </button>
             </div>
           )}
@@ -405,7 +405,7 @@ export function JoinCard({ eventId, readOnly, onError }: { eventId: string; read
             <div>
               <button className="btn-primary btn-sm" disabled={busy} onClick={() => void act("POST", join.closedReason === "too_many_attempts" ? { renew: true } : undefined)}>
                 <KeyRound />
-                {join.closedReason === "too_many_attempts" ? "Make a new PIN" : "Open joining"}
+                {join.closedReason === "too_many_attempts" ? "Make a New PIN" : "Open Joining"}
               </button>
             </div>
           )}

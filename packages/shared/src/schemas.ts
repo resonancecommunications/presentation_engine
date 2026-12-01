@@ -38,6 +38,18 @@ export const userCreateSchema = z.object({
   role: z.enum(USER_ROLES).default("coordinator"),
 });
 
+/** Administrators editing a user (Users page): name, role, activation. The email (sign-in) can't be changed. */
+export const userUpdateSchema = z.strictObject({
+  name: z.string().trim().min(1).max(120).optional(),
+  role: z.enum(USER_ROLES).optional(),
+  isActive: z.boolean().optional(),
+});
+
+/** Administrators set a user's password (same rule as everywhere: 10–200 characters). */
+export const passwordSetSchema = z.strictObject({
+  password: z.string().min(10, "Password must be at least 10 characters").max(200),
+});
+
 export const passwordChangeSchema = z.object({
   currentPassword: z.string().min(1).max(200),
   newPassword: z.string().min(10, "Password must be at least 10 characters").max(200),
@@ -125,6 +137,7 @@ export const reorderSchema = z.object({
 
 export type LoginInput = z.infer<typeof loginSchema>;
 export type UserCreateInput = z.infer<typeof userCreateSchema>;
+export type UserUpdateInput = z.infer<typeof userUpdateSchema>;
 export type EventCreateInput = z.infer<typeof eventCreateSchema>;
 export type EventUpdateInput = z.infer<typeof eventUpdateSchema>;
 export type ProgramItemCreateInput = z.infer<typeof programItemCreateSchema>;

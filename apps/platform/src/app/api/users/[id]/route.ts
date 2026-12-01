@@ -1,17 +1,17 @@
 import { z } from "zod";
+import { userUpdateSchema } from "@resonance/shared";
 import { body, route } from "@/server/http";
-import { invalidState, notFound } from "@/server/errors";
-import { deleteUserSessions } from "@/server/auth/session";
-import { setUserActive } from "@/server/services/users";
+import { deleteUser, updateUser } from "@/server/services/users";
 
-const patchSchema = z.object({ isActive: z.boolean() });
+type P = { id: string };
 
-export const PATCH = route<{ id: string }>("admin", async ({ req, db, params, user }) => {
-  const id = z.uuid().parse(params.id);
-  const input = await body(req, patchSchema);
-  if (id === user.id && !input.isActive) throw invalidState("You cannot deactivate your own account");
-  const updated = await setUserActive(db, id, input.isActive);
-  if (!updated) throw notFound("User");
-  if (!input.isActive) await deleteUserSessions(db, id);
-  return { user: updated };
+/** Administrators: edit a user's name, email, role, or (de)activate them. */
+export const PATCH = route<P>("admin", async ({ req, db, params, user }) => ({
+  user: await updateUser(db, user.id, z.uuid().parse(params.id), await body(req, userUpdateSchema)),
+}));
+
+/** Administrators: delete a user (not yourself, not the last active administrator). */
+export const DELETE = route<P>("admin", async ({ db, params, user }) => {
+  await deleteUser(db, user.id, z.uuid().parse(params.id));
+  return { ok: true };
 });

@@ -1,15 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { TopbarActions } from "@/components/AppShell";
 import { useEffect, useState } from "react";
-import { ListChecks, Plus, X } from "lucide-react";
+import { AlertCircle, ListChecks, Plus, X } from "lucide-react";
 import { confirmDialog } from "@/components/ui";
+import { InlineEdit, ModalDialog } from "@/components/checklist";
 import { CHECKLIST_SECTION_LABELS, CHECKLIST_SECTIONS, type ChecklistSection } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { syncEngine } from "@/lib/offline/sync";
 import { fmtTime } from "@/lib/format";
-import type { ChecklistRow } from "@/lib/types";
+import type { ChecklistRow, ChecklistTemplateRow } from "@/lib/types";
 
+/**
+ * The event's checklist. Empty: "Add Starter Checklist" picks one of the
+ * checklists by type of event (Checklists page). Then "Add Item" adds one;
+ * clicking an item's text edits it. Progress is the ring in the title bar.
+ */
 export function ChecklistPanel({
   eventId,
   items,
@@ -23,9 +30,9 @@ export function ChecklistPanel({
   offline: boolean;
   onError: (m: string) => void;
 }) {
-  const [title, setTitle] = useState("");
-  const [section, setSection] = useState<ChecklistSection>("before");
   const [busy, setBusy] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [adding, setAdding] = useState(false);
   // Ticks are offline-capable operations (outbox → projection → sync). The local
   // override makes the box respond instantly until the projection catches up.
   const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
@@ -60,32 +67,41 @@ export function ChecklistPanel({
     }
   }
 
-  const done = items.filter(isDone).length;
+  const canEdit = !readOnly && !offline;
 
   return (
     <div className="stack-lg" style={{ maxWidth: 840 }}>
-      <div className="spread">
-        {items.length ? (
-          <div className="row grow" style={{ maxWidth: 360 }}>
-            <span className="small strong">
-              {done} of {items.length} done
-            </span>
-            <div className="progress ok grow">
-              <div style={{ width: `${(done / items.length) * 100}%` }} />
-            </div>
-          </div>
-        ) : (
-          <span className="muted">No checklist yet. Start from the standard list or add your own items.</span>
-        )}
-        {!readOnly && !offline && (
-          <TopbarActions>
-            <button className="btn-primary" disabled={busy !== null} onClick={() => run("defaults", () => api(`/api/events/${eventId}/checklist/defaults`, { method: "POST" }))}>
-              <Plus />
-              Add starter checklist
+      {canEdit && (
+        <TopbarActions>
+          {items.length === 0 ? (
+            <button className="btn-primary" disabled={busy !== null} onClick={() => setPicking(true)}>
+              <ListChecks />
+              Add Starter Checklist
             </button>
-          </TopbarActions>
-        )}
-      </div>
+          ) : (
+            <button className="btn-primary" disabled={busy !== null} onClick={() => setAdding(true)} data-testid="add-checklist-item">
+              <Plus />
+              Add Item
+            </button>
+          )}
+        </TopbarActions>
+      )}
+
+      {items.length === 0 && (
+        <div className="card empty">
+          <ListChecks />
+          <strong>No checklist yet</strong>
+          <span>
+            {canEdit ? "Start from a checklist for this type of event, then edit it to fit. Or add your own items one by one." : "The coordinator hasn't added a checklist yet."}
+          </span>
+          {canEdit && (
+            <button className="btn-sm btn-ghost" onClick={() => setAdding(true)}>
+              <Plus />
+              Add Your Own Item
+            </button>
+          )}
+        </div>
+      )}
 
       {CHECKLIST_SECTIONS.map((sec) => {
         const rows = items.filter((i) => i.section === sec);
@@ -108,15 +124,21 @@ export function ChecklistPanel({
                   onChange={(e) => void toggle(i, e.target.checked)}
                   aria-label={i.title}
                 />
-                <div className="grow">
-                  <div className="title">{i.title}</div>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <InlineEdit
+                    className="title"
+                    value={i.title}
+                    label={`Edit “${i.title}”`}
+                    disabled={!canEdit || busy === i.id}
+                    onSave={(title) => run(i.id, () => api(`/api/events/${eventId}/checklist/${i.id}`, { method: "PATCH", body: { title } }))}
+                  />
                   {i.done && (
                     <div className="muted small">
                       {i.doneByName ?? "Someone"} · {i.doneAt ? fmtTime(i.doneAt) : ""}
                     </div>
                   )}
                 </div>
-                {!readOnly && !offline && (
+                {canEdit && (
                   <button
                     className="btn-sm btn-ghost btn-icon remove"
                     aria-label={`Remove ${i.title}`}
@@ -134,21 +156,131 @@ export function ChecklistPanel({
         );
       })}
 
-      {!readOnly && !offline && (
-        <form
-          className="card add-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!title.trim()) return;
-            void run("add", async () => {
-              await api(`/api/events/${eventId}/checklist`, { body: { title, section } });
-              setTitle("");
-            });
-          }}
-        >
-          <label className="grow" style={{ minWidth: 220 }}>
-            New checklist item
-            <input value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Confirm lapel mics charged" />
+      {canEdit && (
+        <>
+          <ModalDialog open={picking} onClose={() => setPicking(false)} className="template-picker" testId="template-picker">
+            <TemplatePicker
+              onCancel={() => setPicking(false)}
+              onPick={(templateId) =>
+                run("defaults", async () => {
+                  await api(`/api/events/${eventId}/checklist/defaults`, { body: { templateId } });
+                  setPicking(false);
+                })
+              }
+            />
+          </ModalDialog>
+          <ModalDialog open={adding} onClose={() => setAdding(false)} className="add-item-dialog" testId="add-checklist-item-dialog">
+            <AddChecklistItem
+              onCancel={() => setAdding(false)}
+              onAdd={(title, section) =>
+                run("add", async () => {
+                  await api(`/api/events/${eventId}/checklist`, { body: { title, section } });
+                  setAdding(false);
+                })
+              }
+            />
+          </ModalDialog>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Choose a checklist by type of event. */
+function TemplatePicker({ onPick, onCancel }: { onPick: (templateId: string) => Promise<void>; onCancel: () => void }) {
+  const [templates, setTemplates] = useState<ChecklistTemplateRow[] | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<{ templates: ChecklistTemplateRow[] }>("/api/checklist-templates")
+      .then((r) => {
+        setTemplates(r.templates);
+        setChosen((c) => c ?? r.templates[0]?.id ?? null);
+      })
+      .catch((err) => setError(errorMessage(err)));
+  }, []);
+
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!chosen) return;
+        setBusy(true);
+        await onPick(chosen);
+        setBusy(false);
+      }}
+    >
+      <div className="dialog-body stack">
+        <div className="stack-sm">
+          <h3>Add a Starter Checklist</h3>
+          <p className="muted small" style={{ margin: 0 }}>
+            Pick the type of event. You can edit, add and remove items afterwards.
+          </p>
+        </div>
+        {error && (
+          <div className="error">
+            <AlertCircle />
+            <span>{error}</span>
+          </div>
+        )}
+        {templates === null && !error && <div className="skeleton" style={{ height: 160 }} />}
+        {templates?.length === 0 && (
+          <p className="muted">
+            No checklists yet. Create one on the <Link href="/checklists">Checklists</Link> page.
+          </p>
+        )}
+        {templates && templates.length > 0 && (
+          <div className="template-options" role="radiogroup" aria-label="Type of event">
+            {templates.map((t) => (
+              <label key={t.id} className={`template-option ${chosen === t.id ? "selected" : ""}`}>
+                <input type="radio" name="template" value={t.id} checked={chosen === t.id} onChange={() => setChosen(t.id)} />
+                <span className="stack-sm" style={{ gap: 2, minWidth: 0 }}>
+                  <strong>{t.name}</strong>
+                  {t.description && <span className="muted small">{t.description}</span>}
+                </span>
+                <span className="tab-count">{t.items.length}</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="dialog-actions">
+        <Link href="/checklists" className="btn btn-ghost" style={{ marginRight: "auto" }}>
+          Manage Checklists
+        </Link>
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="btn-primary" disabled={!chosen || busy}>
+          {busy ? "Adding…" : "Add Checklist"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function AddChecklistItem({ onAdd, onCancel }: { onAdd: (title: string, section: ChecklistSection) => Promise<void>; onCancel: () => void }) {
+  const [title, setTitle] = useState("");
+  const [section, setSection] = useState<ChecklistSection>("before");
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!title.trim()) return;
+        setBusy(true);
+        await onAdd(title, section);
+        setBusy(false);
+      }}
+    >
+      <div className="dialog-body stack">
+        <h3>Add Checklist Item</h3>
+        <fieldset disabled={busy} className="stack">
+          <label>
+            Item
+            <input autoFocus required value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Confirm lapel mics charged" />
           </label>
           <label>
             Section
@@ -160,12 +292,17 @@ export function ChecklistPanel({
               ))}
             </select>
           </label>
-          <button className="btn-primary" disabled={busy !== null}>
-            <Plus />
-            Add
-          </button>
-        </form>
-      )}
-    </div>
+        </fieldset>
+      </div>
+      <div className="dialog-actions">
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="btn-primary" disabled={busy}>
+          <Plus />
+          {busy ? "Adding…" : "Add Item"}
+        </button>
+      </div>
+    </form>
   );
 }

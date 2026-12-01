@@ -76,6 +76,20 @@ export async function revokeDevice(db: Db, id: string, userId: string | null = n
 }
 
 /**
+ * Deletes a presentation computer. If it wasn't revoked, it is revoked first
+ * (its events get a new join PIN, its live connection is dropped). Its token
+ * then no longer exists, which the desktop app treats like a revocation: it
+ * deletes the event files it stored and goes back to "Join an event".
+ */
+export async function deleteDevice(db: Db, id: string, userId: string | null = null) {
+  const [device] = await db.select(publicColumns).from(devices).where(eq(devices.id, id));
+  if (!device) throw notFound("Device");
+  if (!device.revokedAt) await renewPinsAfterRevoke(db, device.id, device.name, userId);
+  getRelay().release(device.id);
+  await db.delete(devices).where(eq(devices.id, id));
+}
+
+/**
  * Administrator unpairs a tablet from a presentation computer. Tablets cannot
  * unpair themselves; the request is relayed to the receiver, which revokes the
  * tablet's token and closes its connection.

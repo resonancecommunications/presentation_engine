@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CalendarPlus, ChevronRight, Clock, ListOrdered, MapPin, Plus, Search, UserRound, WifiOff, AlertCircle } from "lucide-react";
+import { CalendarPlus, ChevronRight, Clock, ExternalLink, ListOrdered, MapPin, Plus, Search, Trash2, UserRound, WifiOff, AlertCircle } from "lucide-react";
 import { EVENT_STATUS_LABELS, EVENT_STATUSES, type EventStatus } from "@resonance/shared";
 import { api, errorMessage } from "@/lib/api";
 import { kv } from "@/lib/offline/idb";
 import { fmtDate, fmtTime } from "@/lib/format";
 import type { EventRow } from "@/lib/types";
-import { PageHeader } from "@/components/ui";
-import { useMe } from "@/components/AppShell";
+import { confirmDialog, Menu } from "@/components/ui";
+import { useMe, PageHeader } from "@/components/AppShell";
 
 type Filter = "active" | "all" | EventStatus;
 
@@ -42,6 +42,25 @@ export default function EventsPage() {
   }, [filter]);
 
   const viewer = useMe()?.role === "viewer";
+
+  /** Delete event (options menu). The platform only deletes drafts; others are archived on their Status page. */
+  async function remove(e: EventRow) {
+    if (
+      !(await confirmDialog({
+        title: `Delete “${e.title}”?`,
+        message: "The draft event and its program are deleted permanently.",
+        confirmLabel: "Delete Event",
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      await api(`/api/events/${e.id}`, { method: "DELETE" });
+      setEvents((list) => list?.filter((x) => x.id !== e.id) ?? null);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
   const q = query.trim().toLowerCase();
   const shown = events?.filter((e) => !q || `${e.title} ${e.venue ?? ""} ${e.coordinatorName ?? ""}`.toLowerCase().includes(q)) ?? [];
   const now = Date.now();
@@ -63,13 +82,13 @@ export default function EventsPage() {
           viewer ? undefined : (
             <Link href="/events/new" className="btn btn-primary" aria-disabled={!!offlineAt} style={offlineAt ? { pointerEvents: "none" } : undefined}>
               <Plus />
-              New event
+              New Event
             </Link>
           )
         }
       />
 
-      <div className="toolbar">
+      <div className="toolbar toolbar-stacked">
         <div className="search">
           <Search />
           <input type="search" placeholder="Search events, venues, coordinators" aria-label="Search events" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -120,7 +139,7 @@ export default function EventsPage() {
                 <span>Create the first event to start building its program.</span>
                 <Link href="/events/new" className="btn btn-primary" style={{ marginTop: 8 }}>
                   <Plus />
-                  New event
+                  New Event
                 </Link>
               </>
             )}
@@ -134,14 +153,14 @@ export default function EventsPage() {
           </div>
         )}
 
-        {upcoming.length > 0 && <EventGroup title="Upcoming & live" events={upcoming} />}
-        {past.length > 0 && <EventGroup title="Past" events={past} />}
+        {upcoming.length > 0 && <EventGroup title="Upcoming & Live" events={upcoming} options={!viewer && !offlineAt} onDelete={remove} />}
+        {past.length > 0 && <EventGroup title="Past" events={past} options={!viewer && !offlineAt} onDelete={remove} />}
       </div>
     </div>
   );
 }
 
-function EventGroup({ title, events }: { title: string; events: EventRow[] }) {
+function EventGroup({ title, events, options, onDelete }: { title: string; events: EventRow[]; options: boolean; onDelete: (e: EventRow) => void }) {
   return (
     <section className="stack">
       <div className="section-title">
@@ -152,13 +171,16 @@ function EventGroup({ title, events }: { title: string; events: EventRow[] }) {
         {events.map((e) => {
           const d = new Date(e.startsAt);
           return (
-            <Link key={e.id} href={`/events/${e.id}`} className={`event-row ${e.status === "live" ? "is-live" : ""}`}>
+            <div key={e.id} className={`event-row ${e.status === "live" ? "is-live" : ""}`} data-testid="event-row">
               <div className="date-tile" aria-hidden="true">
                 <div className="m">{d.toLocaleDateString([], { month: "short" })}</div>
                 <div className="d">{d.getDate()}</div>
               </div>
               <div style={{ minWidth: 0 }}>
-                <div className="title truncate">{e.title}</div>
+                {/* The link covers the whole row (::after); the options menu sits above it. */}
+                <Link href={`/events/${e.id}`} className="event-link title truncate">
+                  {e.title}
+                </Link>
                 <div className="meta">
                   <span>
                     <Clock />
@@ -185,8 +207,20 @@ function EventGroup({ title, events }: { title: string; events: EventRow[] }) {
                 </span>
               </span>
               <span className={`badge s-${e.status}`}>{EVENT_STATUS_LABELS[e.status]}</span>
-              <ChevronRight />
-            </Link>
+              {options ? (
+                <Menu
+                  label={`Options for ${e.title}`}
+                  items={[
+                    { label: "Open Event", icon: <ExternalLink />, href: `/events/${e.id}` },
+                    e.status === "draft"
+                      ? { label: "Delete Event", icon: <Trash2 />, danger: true, separated: true, onSelect: () => onDelete(e) }
+                      : { label: "Delete Event (drafts only; archive it instead)", icon: <Trash2 />, disabled: true, separated: true },
+                  ]}
+                />
+              ) : (
+                <ChevronRight />
+              )}
+            </div>
           );
         })}
       </div>

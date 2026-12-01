@@ -82,7 +82,11 @@ _Last updated: 2026-11-14 (session 6)_
 - [x] Pre-event readiness check (platform) with "Sync & verify files" on presentation computers;
       offline readiness check on the tablet live-control page
 - [x] Receivers report disk space / writability; heartbeat on screen changes
-- [x] Execution checklist (before/during/after), starter template, attribution
+- [x] Execution checklist (before/during/after), starter checklist by type of event, attribution
+- [x] Main-nav pages share the sticky title bar (PageHeader); Users: Add user in a side drawer with a photo,
+      options menu per user (edit, deactivate/reactivate, delete)
+- [x] Checklists page: editable checklist templates by type of event (8 premade); click-to-edit items,
+      progress ring in the title bar
 - [x] Activity history covers checklist, verification requests and presentation commands
 
 ### Phase 6 — Offline and synchronisation

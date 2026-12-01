@@ -99,14 +99,14 @@ export function ReportPanel({
 
       <section className="card stack">
         <div className="card-head">
-          <h3>Whole event</h3>
+          <h3>Whole Event</h3>
         </div>
         <NoteEditor
           eventId={event.id}
           day=""
           data={data}
           readOnly={readOnly}
-          label="Summary for the client"
+          label="Summary for the Client"
           placeholder="What went well, issues and how they were handled, follow-ups…"
           onSaved={setData}
           onError={onError}
@@ -170,7 +170,7 @@ function NoteEditor({
       </label>
       <div className="row">
         <button className={`btn-sm ${dirty ? "btn-primary" : ""}`} disabled={readOnly || busy || !dirty} onClick={() => void save()}>
-          Save notes
+          Save Notes
         </button>
         {saved && <span className="small muted">Saved</span>}
         {!saved && note && (
@@ -245,7 +245,7 @@ function PhotoGrid({
           <>
             <button className="btn-sm" onClick={() => input.current?.click()} disabled={uploading.length > 0}>
               <ImagePlus />
-              Add photos
+              Add Photos
             </button>
             <input
               ref={input}
@@ -253,7 +253,7 @@ function PhotoGrid({
               accept="image/jpeg,image/png,image/webp"
               multiple
               hidden
-              aria-label="Add photos"
+              aria-label="Add Photos"
               onChange={(e) => {
                 void upload(e.target.files);
                 e.target.value = "";
@@ -292,7 +292,7 @@ function PhotoGrid({
                   />
                 )}
                 {!readOnly && (
-                  <button className="btn-sm btn-ghost btn-icon" aria-label="Remove photo" onClick={() => void remove(p)}>
+                  <button className="btn-sm btn-ghost btn-icon" aria-label="Remove Photo" onClick={() => void remove(p)}>
                     <Trash2 />
                   </button>
                 )}

@@ -188,7 +188,7 @@ export function UpdatesPanel({
                 {u.important && <span className="badge badge-warn">Important</span>}
                 <span className="muted small grow">{fmtDateTime(u.createdAt)}</span>
                 {(u.authorId === me?.id || staff) && (
-                  <button className="btn-sm btn-ghost btn-icon" aria-label="Remove update" onClick={() => void remove(u)}>
+                  <button className="btn-sm btn-ghost btn-icon" aria-label="Remove Update" onClick={() => void remove(u)}>
                     <Trash2 />
                   </button>
                 )}
@@ -286,11 +286,11 @@ function NotifySwitch({ eventId, onError }: { eventId: string; onError: (m: stri
       <span className="grow small">{on ? "Notifications for this event are on for this device." : "Get a notification on this device when someone posts."}</span>
       {!deviceOn ? (
         <button className="btn-sm" disabled={busy} onClick={() => void turnOn()}>
-          Notify me on this device
+          Notify Me on This Device
         </button>
       ) : (
         <button className="btn-sm btn-ghost" disabled={busy || eventOn === null} onClick={() => void setEvent(!eventOn)}>
-          {eventOn ? "Turn off for this event" : "Turn on for this event"}
+          {eventOn ? "Turn Off for This Event" : "Turn On for This Event"}
         </button>
       )}
     </div>

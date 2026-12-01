@@ -5,7 +5,7 @@ import { GET as listFiles, POST as upload } from "@/app/api/events/[id]/files/ro
 import { GET as manifest } from "@/app/api/events/[id]/manifest/route";
 import { GET as content } from "@/app/api/files/[fileId]/content/route";
 import { GET as listDevices, POST as createDevice } from "@/app/api/devices/route";
-import { PATCH as patchDevice } from "@/app/api/devices/[id]/route";
+import { DELETE as deleteDevice, PATCH as patchDevice } from "@/app/api/devices/[id]/route";
 import { GET as deviceMe } from "@/app/api/devices/me/route";
 import { POST as syncReport } from "@/app/api/devices/sync-report/route";
 import { GET as listEvents } from "@/app/api/events/route";
@@ -81,6 +81,19 @@ describe("device registration", () => {
     expect(rev.status).toBe(200);
     expect((await call(deviceMe, { headers: bearer(token) })).status).toBe(401);
     expect((await call(manifest, { params: { id: eventId }, headers: bearer(token) })).status).toBe(401);
+  });
+
+  it("deletes a device: its token stops working like a revoked one (the app clears its files), administrators only", async () => {
+    const { device, token } = await register();
+    await assign([device.id]);
+    expect((await call(deleteDevice, { method: "DELETE", params: { id: device.id }, cookie: coord })).status).toBe(403);
+    expect((await call(deleteDevice, { method: "DELETE", params: { id: device.id }, cookie: admin })).status).toBe(200);
+    const res = await call(deviceMe, { headers: bearer(token) });
+    expect(res.status).toBe(401);
+    expect(res.data.error.code).toBe("invalid_device_token");
+    expect(((await call(listDevices, { cookie: admin })).data.devices as { id: string }[]).map((d) => d.id)).not.toContain(device.id);
+    expect((await call(eventDevices, { params: { id: eventId }, cookie: coord })).data.devices).toHaveLength(0);
+    expect((await call(deleteDevice, { method: "DELETE", params: { id: device.id }, cookie: admin })).status).toBe(404);
   });
 
   it("limits devices to receiver endpoints", async () => {

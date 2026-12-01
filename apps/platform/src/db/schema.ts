@@ -37,6 +37,10 @@ export const users = pgTable(
     passwordHash: text("password_hash").notNull(),
     role: userRole("role").notNull().default("coordinator"),
     isActive: boolean("is_active").notNull().default(true),
+    /** Profile photo in file storage (users/<id>/<uuid>), resized to 256px by the browser. */
+    photoKey: text("photo_key"),
+    photoMime: text("photo_mime"),
+    photoUpdatedAt: ts("photo_updated_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -271,6 +275,22 @@ export const checklistItems = pgTable(
   },
   (t) => [index("checklist_items_event_idx").on(t.eventId, t.section, t.displayOrder)],
 );
+
+/** Checklists by type of event (Checklists page); an event's starter checklist is copied from one. */
+export const checklistTemplates = pgTable("checklist_templates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  items: jsonb("items").$type<{ section: "before" | "during" | "after"; title: string }[]>().notNull(),
+  /** Picture: one of the built-in illustrations (null: picked from the name), or an uploaded image. */
+  art: text("art"),
+  imageKey: text("image_key"),
+  imageMime: text("image_mime"),
+  imageUpdatedAt: ts("image_updated_at"),
+  displayOrder: integer("display_order").notNull().default(0),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
 
 /** Offline operations received from coordinator apps: idempotency + audit of what was applied. */
 export const syncOps = pgTable(

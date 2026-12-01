@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, CirclePause, Globe, ListOrdered, Paperclip, Pencil, Play, Plus, SkipForward, StickyNote, Trash2, Upload, X, AlertCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Check, GripVertical, ChevronDown, CirclePause, Globe, ListOrdered, Paperclip, Pencil, Play, Plus, SkipForward, StickyNote, Trash2, Upload, X, AlertCircle } from "lucide-react";
 import { ACCEPTED_EXTENSIONS } from "@resonance/shared";
 import { confirmDialog, Menu } from "@/components/ui";
 import { TopbarActions, useMe } from "@/components/AppShell";
@@ -32,7 +32,7 @@ interface Props {
   defaultStart: string;
   onChanged: () => Promise<void>;
   onError: (msg: string) => void;
-  /** Show the "Add program item" card (the Program schedule page; not the live page). */
+  /** Show the "Add Program Item" card (the Program schedule page; not the live page). */
   canAdd?: boolean;
 }
 
@@ -62,13 +62,35 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, offline
     }
   };
 
+  const saveOrder = (ids: string[], busyItem: string) => run(busyItem, () => api(`/api/events/${eventId}/items/order`, { method: "PUT", body: { itemIds: ids } }));
+  /** Keyboard on the drag handle: ↑ / ↓ move the item one place. */
   const move = (index: number, dir: -1 | 1) => {
     const ids = items.map((i) => i.id);
     const j = index + dir;
     if (j < 0 || j >= ids.length) return;
     [ids[index], ids[j]] = [ids[j]!, ids[index]!];
-    return run(items[index]!.id, () => api(`/api/events/${eventId}/items/order`, { method: "PUT", body: { itemIds: ids } }));
+    return saveOrder(ids, items[index]!.id);
   };
+
+  // Drag and drop by the handle: the item lands before or after the one it is dropped on.
+  const [grabbed, setGrabbed] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
+  const endDrag = () => {
+    setDragId(null);
+    setOver(null);
+    setGrabbed(null);
+  };
+  const drop = (targetId: string, after: boolean) => {
+    const from = dragId;
+    endDrag();
+    if (!from || from === targetId) return;
+    const ids = items.map((i) => i.id).filter((id) => id !== from);
+    const at = ids.indexOf(targetId) + (after ? 1 : 0);
+    ids.splice(at, 0, from);
+    if (ids.join() !== items.map((i) => i.id).join()) void saveOrder(ids, from);
+  };
+  const [adding, setAdding] = useState(false);
 
   const lastItem = items.at(-1);
   const nextDefaultStart = lastItem
@@ -80,16 +102,9 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, offline
     <div className="program">
       {editable && (
         <TopbarActions>
-          <button
-            className="btn-primary"
-            onClick={() => {
-              const input = document.getElementById("add-item-title") as HTMLInputElement | null;
-              input?.scrollIntoView({ behavior: "smooth", block: "center" });
-              input?.focus({ preventScroll: true });
-            }}
-          >
+          <button className="btn-primary" onClick={() => setAdding(true)} data-testid="add-item">
             <Plus />
-            Add item
+            Add Item
           </button>
         </TopbarActions>
       )}
@@ -97,10 +112,54 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, offline
         <div className="card empty">
           <ListOrdered />
           <strong>No program items yet</strong>
-          <span>Add the first item below: a title, a start time and how long it runs.</span>
+          <span>{editable ? "Add the first item with Add Item: a title, a start time and how long it runs." : "The program is built on the Program Schedule page."}</span>
         </div>
       )}
       {items.map((item, index) => (
+        <div
+          key={item.id}
+          className={`item-slot ${editable ? "has-handle" : ""} ${dragId === item.id ? "dragging" : ""} ${over?.id === item.id && dragId !== item.id ? (over.after ? "drop-after" : "drop-before") : ""}`}
+          draggable={editable && grabbed === item.id}
+          onDragStart={(e) => {
+            setDragId(item.id);
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", item.id);
+          }}
+          onDragEnd={endDrag}
+          onDragOver={(e) => {
+            if (!dragId) return;
+            e.preventDefault();
+            const r = e.currentTarget.getBoundingClientRect();
+            const after = e.clientY > r.top + r.height / 2;
+            if (over?.id !== item.id || over.after !== after) setOver({ id: item.id, after });
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            drop(item.id, over?.after ?? false);
+          }}
+        >
+        {editable && (
+          <button
+            type="button"
+            className="drag-handle"
+            aria-label={`Move ${item.title}: drag, or use the arrow keys`}
+            title="Drag to reorder"
+            disabled={busyId === item.id}
+            onPointerDown={() => setGrabbed(item.id)}
+            onPointerUp={() => setGrabbed(null)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowUp" && index > 0) {
+                e.preventDefault();
+                void move(index, -1);
+              } else if (e.key === "ArrowDown" && index < items.length - 1) {
+                e.preventDefault();
+                void move(index, 1);
+              }
+            }}
+          >
+            <GripVertical />
+          </button>
+        )}
         <ItemCard
           key={item.id}
           eventId={eventId}
@@ -111,16 +170,25 @@ export function ProgramList({ eventId, items, files, timeline, readOnly, offline
           busy={busyId === item.id}
           readOnly={readOnly}
           offline={offline}
-          canUp={index > 0}
-          canDown={index < items.length - 1}
-          onMove={(dir) => move(index, dir)}
           onStatus={(s) => setStatus(item, s)}
           onSaved={onChanged}
           onError={onError}
           manageFiles={editable}
         />
+        </div>
       ))}
-      {canAdd && !readOnly && !offline && <AddItemForm eventId={eventId} defaultStart={nextDefaultStart} onAdded={onChanged} />}
+      {editable && (
+        <AddItemDialog
+          open={adding}
+          onClose={() => setAdding(false)}
+          eventId={eventId}
+          defaultStart={nextDefaultStart}
+          onAdded={async () => {
+            setAdding(false);
+            await onChanged();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -134,9 +202,6 @@ function ItemCard({
   busy,
   readOnly,
   offline,
-  canUp,
-  canDown,
-  onMove,
   onStatus,
   onSaved,
   onError,
@@ -151,9 +216,6 @@ function ItemCard({
   busy: boolean;
   readOnly: boolean;
   offline: boolean;
-  canUp: boolean;
-  canDown: boolean;
-  onMove: (dir: -1 | 1) => void;
   onStatus: (s: ItemStatus) => void;
   onSaved: () => Promise<void>;
   onError: (msg: string) => void;
@@ -175,6 +237,29 @@ function ItemCard({
       onError(errorMessage(err));
     } finally {
       setFilesBusy(false);
+    }
+  }
+
+  async function removeFile(f: FileRow) {
+    if (
+      !(await confirmDialog({
+        title: `Remove “${f.displayName}” from “${item.title}”?`,
+        message: "The file stays in Files and can be added to the item again.",
+        confirmLabel: "Remove",
+        danger: true,
+      }))
+    )
+      return;
+    await setFiles(item.fileIds.filter((x) => x !== f.id));
+  }
+
+  async function removeItem() {
+    if (!(await confirmDialog({ title: `Delete “${item.title}”?`, message: "It is removed from the program. Its files stay in Files.", confirmLabel: "Delete Item", danger: true }))) return;
+    try {
+      await api(`/api/events/${eventId}/items/${item.id}`, { method: "DELETE" });
+      await onSaved();
+    } catch (err) {
+      onError(errorMessage(err));
     }
   }
 
@@ -200,7 +285,7 @@ function ItemCard({
   if (s === "pending" || s === "delayed" || s === "in_progress") actions.push({ label: "Skip", to: "skipped", cls: "btn-ghost", icon: <SkipForward /> });
 
   return (
-    <div className={`card item st-${s} ${isNext ? "is-next" : ""}`}>
+    <div className={`card item st-${s} ${isNext ? "is-next" : ""} ${editing ? "is-editing" : ""}`}>
       <div className="item-head">
         <div className="item-time">
           <div className="planned">{fmtTime(item.plannedStart)}</div>
@@ -222,7 +307,7 @@ function ItemCard({
                     <FileIcon category={f.category} />
                     {f.displayName}
                     {manageFiles && (
-                      <button type="button" className="chip-remove" aria-label={`Remove ${f.displayName} from ${item.title}`} disabled={filesBusy} onClick={() => void setFiles(item.fileIds.filter((x) => x !== fid))}>
+                      <button type="button" className="chip-remove" aria-label={`Remove ${f.displayName} from ${item.title}`} disabled={filesBusy} onClick={() => void removeFile(f)}>
                         <X />
                       </button>
                     )}
@@ -237,7 +322,7 @@ function ItemCard({
                     trigger={
                       <>
                         <Paperclip />
-                        {filesBusy ? "Adding…" : "Add file"}
+                        {filesBusy ? "Adding…" : "Add File"}
                         <ChevronDown />
                       </>
                     }
@@ -245,8 +330,8 @@ function ItemCard({
                       ...files
                         .filter((f) => !item.fileIds.includes(f.id))
                         .map((f) => ({ label: f.displayName, icon: <FileIcon category={f.category} />, onSelect: () => void setFiles([...item.fileIds, f.id]) })),
-                      { label: "Add web link…", icon: <Globe />, separated: files.some((f) => !item.fileIds.includes(f.id)), onSelect: () => setLinkOpen(true) },
-                      { label: "Upload a file…", icon: <Upload />, onSelect: () => uploadRef.current?.click() },
+                      { label: "Add Web Link…", icon: <Globe />, separated: files.some((f) => !item.fileIds.includes(f.id)), onSelect: () => setLinkOpen(true) },
+                      { label: "Upload a File…", icon: <Upload />, onSelect: () => uploadRef.current?.click() },
                     ]}
                   />
                   <input
@@ -282,26 +367,26 @@ function ItemCard({
                 {a.label}
               </button>
             ))}
-            {!offline && (
-              <>
-                <button className="btn-sm btn-ghost btn-icon" disabled={busy || !canUp} onClick={() => onMove(-1)} aria-label="Move up">
-                  <ArrowUp />
-                </button>
-                <button className="btn-sm btn-ghost btn-icon" disabled={busy || !canDown} onClick={() => onMove(1)} aria-label="Move down">
-                  <ArrowDown />
-                </button>
-              </>
-            )}
-            <button className={`btn-sm ${editing ? "is-active" : ""}`} onClick={() => setEditing((e) => !e)}>
-              {editing ? <X /> : offline ? <StickyNote /> : <Pencil />}
-              {editing ? "Close" : offline ? "Remarks" : "Edit"}
-            </button>
+            <Menu
+              label={`Options for ${item.title}`}
+              items={[
+                offline
+                  ? { label: "Edit Remarks", icon: <StickyNote />, onSelect: () => setEditing(true) }
+                  : { label: "Edit Item", icon: <Pencil />, onSelect: () => setEditing(true) },
+                ...(manageFiles ? [{ label: "Delete Program Item", icon: <Trash2 />, danger: true, separated: true, onSelect: () => void removeItem() }] : []),
+              ]}
+            />
           </div>
         )}
       </div>
       {editing && offline && (
-        <div className="editor">
+        <div className="editor stack">
           <RemarksEditor eventId={eventId} itemId={item.id} value={item.remarks} label="Coordinator remarks" onError={onError} />
+          <div className="editor-actions">
+            <button type="button" className="btn-ghost" onClick={() => setEditing(false)}>
+              Close
+            </button>
+          </div>
         </div>
       )}
       {editing && !offline && (
@@ -309,6 +394,7 @@ function ItemCard({
           eventId={eventId}
           item={item}
           files={files}
+          onCancel={() => setEditing(false)}
           onDone={async () => {
             setEditing(false);
             await onSaved();
@@ -365,12 +451,14 @@ function ItemEditor({
   eventId,
   item,
   files,
+  onCancel,
   onDone,
   onError,
 }: {
   eventId: string;
   item: ItemRow;
   files: FileRow[];
+  onCancel: () => void;
   onDone: () => Promise<void>;
   onError: (msg: string) => void;
 }) {
@@ -426,18 +514,6 @@ function ItemEditor({
     }
   }
 
-  async function remove() {
-    if (!(await confirmDialog({ title: `Delete “${item.title}”?`, message: "It is removed from the program. Its files stay in the Files tab.", confirmLabel: "Delete item", danger: true }))) return;
-    setBusy(true);
-    try {
-      await api(`/api/events/${eventId}/items/${item.id}`, { method: "DELETE" });
-      await onDone();
-    } catch (err) {
-      onError(errorMessage(err));
-      setBusy(false);
-    }
-  }
-
   const started = item.status !== "pending" && item.status !== "delayed" && item.status !== "skipped";
 
   return (
@@ -479,7 +555,7 @@ function ItemEditor({
         </label>
         <div className="stack" style={{ gap: 6 }}>
           <span className="small strong text-2">Files for this item, in presentation order</span>
-          {assigned.length === 0 && <span className="muted small">No files yet: use Add file on the item.</span>}
+          {assigned.length === 0 && <span className="muted small">No files yet: use Add File on the item.</span>}
           {assigned.map((id, i) => {
             const f = files.find((x) => x.id === id);
             if (!f) return null;
@@ -504,19 +580,32 @@ function ItemEditor({
           })}
 
         </div>
-        <div className="spread">
-          <button className="btn-primary">{busy ? "Saving…" : "Save item"}</button>
-          <button type="button" className="btn-danger" onClick={remove}>
-            <Trash2 />
-            Delete item
+        <div className="editor-actions">
+          <button type="button" className="btn-ghost" onClick={onCancel}>
+            Cancel
           </button>
+          <button className="btn-primary">{busy ? "Saving…" : "Save Item"}</button>
         </div>
       </fieldset>
     </form>
   );
 }
 
-function AddItemForm({ eventId, defaultStart, onAdded }: { eventId: string; defaultStart: string; onAdded: () => Promise<void> }) {
+/** "Add Item" (title bar): a dialog with the new item's title, start and length. */
+function AddItemDialog({ open, onClose, eventId, defaultStart, onAdded }: { open: boolean; onClose: () => void; eventId: string; defaultStart: string; onAdded: () => Promise<void> }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open && !ref.current?.open) ref.current?.showModal();
+    if (!open && ref.current?.open) ref.current.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} className="dialog add-item-dialog" onClose={onClose} data-testid="add-item-dialog">
+      {open && <AddItemForm eventId={eventId} defaultStart={defaultStart} onAdded={onAdded} onCancel={onClose} />}
+    </dialog>
+  );
+}
+
+function AddItemForm({ eventId, defaultStart, onAdded, onCancel }: { eventId: string; defaultStart: string; onAdded: () => Promise<void>; onCancel: () => void }) {
   const [title, setTitle] = useState("");
   const [start, setStart] = useState("");
   const [duration, setDuration] = useState("15");
@@ -546,32 +635,41 @@ function AddItemForm({ eventId, defaultStart, onAdded }: { eventId: string; defa
   }
 
   return (
-    <form className="card stack" onSubmit={add}>
-      <h3>Add program item</h3>
-      {error && (
-        <div className="error">
-          <AlertCircle />
-          <span>{error}</span>
-        </div>
-      )}
-      <fieldset disabled={busy} className="add-row">
-        <label className="grow" style={{ minWidth: 200 }}>
-          Title
-          <input id="add-item-title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Opening remarks" />
-        </label>
-        <label style={{ width: 230 }}>
-          Planned start
-          <input type="datetime-local" required value={start || defaultStart} onChange={(e) => setStart(e.target.value)} />
-        </label>
-        <label style={{ width: 110 }}>
-          Minutes
-          <input type="number" min={0} max={1440} required value={duration} onChange={(e) => setDuration(e.target.value)} />
-        </label>
-        <button className="btn-primary">
-          <Plus />
-          Add
+    <form onSubmit={add}>
+      <div className="dialog-body stack">
+        <h3>Add Program Item</h3>
+        {error && (
+          <div className="error">
+            <AlertCircle />
+            <span>{error}</span>
+          </div>
+        )}
+        <fieldset disabled={busy} className="stack">
+          <label>
+            Title
+            <input id="add-item-title" autoFocus required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Opening remarks" />
+          </label>
+          <div className="grid-2">
+            <label>
+              Planned start
+              <input type="datetime-local" required value={start || defaultStart} onChange={(e) => setStart(e.target.value)} />
+            </label>
+            <label>
+              Minutes
+              <input type="number" min={0} max={1440} required value={duration} onChange={(e) => setDuration(e.target.value)} />
+            </label>
+          </div>
+        </fieldset>
+      </div>
+      <div className="dialog-actions">
+        <button type="button" className="btn-ghost" onClick={onCancel}>
+          Cancel
         </button>
-      </fieldset>
+        <button className="btn-primary" disabled={busy}>
+          <Plus />
+          {busy ? "Adding…" : "Add Item"}
+        </button>
+      </div>
     </form>
   );
 }

@@ -22,7 +22,7 @@ export const reportPhotoPatchSchema = z.object({ caption: z.string().trim().max(
 
 /** Report photos: images browsers display everywhere (iOS converts HEIC to JPEG on upload). */
 export const MAX_REPORT_PHOTO_BYTES = 20 * 1024 * 1024;
-const PHOTO_TYPES: { mime: string; test: (b: Buffer) => boolean }[] = [
+export const PHOTO_TYPES: { mime: string; test: (b: Buffer) => boolean }[] = [
   { mime: "image/jpeg", test: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
   { mime: "image/png", test: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
   { mime: "image/webp", test: (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP" },

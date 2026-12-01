@@ -2,7 +2,7 @@
 
 import { TopbarActions } from "@/components/AppShell";
 import { useCallback, useEffect, useState } from "react";
-import { BellRing, Monitor, MonitorCog, MonitorX, Smartphone, Tablet, Unlink, UserMinus, UsersRound } from "lucide-react";
+import { BellRing, Copy, Monitor, MonitorCog, MonitorX, QrCode, RefreshCw, Smartphone, Tablet, Unlink, UserMinus, UsersRound, X } from "lucide-react";
 import { confirmDialog } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import { fmtDate } from "@/lib/format";
@@ -92,22 +92,22 @@ function PresentationComputers({ eventId, assigned, allDevices, files, admin, re
   return (
     <section className="stack">
       <div className="row">
-        <h3 className="grow">Presentation computers</h3>
+        <h3 className="grow">Presentation Computers</h3>
         {admin && !readOnly && !editing && (
           <TopbarActions>
           <button className="btn-primary" onClick={() => void openEditor()} data-testid="assign-device">
             <MonitorCog />
-            Assign computer
+            Assign Computer
           </button>
           </TopbarActions>
         )}
       </div>
       {editing && (
         <div className="card stack">
-          <h3>Assign a presentation computer</h3>
+          <h3>Assign a Presentation Computer</h3>
           {available.length === 0 && (
             <p className="muted small">
-              {assigned.length ? "Every registered computer is already on this event." : "No computers registered yet. Open joining above so a computer can join from the desktop app."}
+              {assigned.length ? "Every registered computer is already on this event." : "No computers registered yet. Use Open Joining above so a computer can join from the desktop app."}
             </p>
           )}
           {available.map((d) => (
@@ -130,7 +130,7 @@ function PresentationComputers({ eventId, assigned, allDevices, files, admin, re
         <div className="card empty">
           <Monitor />
           <strong>No presentation computer on this event</strong>
-          <span>Open joining above and give the PIN to the technician: the computer joins from the desktop app.{admin ? " Or assign a registered computer." : ""}</span>
+          <span>Use Open Joining above and give the PIN to the technician: the computer joins from the desktop app.{admin ? " Or assign a registered computer." : ""}</span>
         </div>
       ) : (
         assigned.map((d) => (
@@ -143,7 +143,7 @@ function PresentationComputers({ eventId, assigned, allDevices, files, admin, re
               admin && !readOnly ? (
                 <button className="btn-sm btn-ghost" onClick={() => void remove(d)} data-testid="remove-device">
                   <MonitorX />
-                  Remove from event
+                  Remove from Event
                 </button>
               ) : undefined
             }
@@ -183,7 +183,7 @@ function Controllers({ assigned, onChanged, onError }: { assigned: EventDeviceRo
       {rows.length === 0 ? (
         <div className="card empty">
           <Tablet />
-          <span>No controllers paired. Pair one with the QR code on the presentation computer, or Share to device on its card above.</span>
+          <span>No controllers paired. Pair one with the QR code on the presentation computer, or Share to Device on its card above.</span>
         </div>
       ) : (
         <div className="card card-flush" style={{ overflowX: "auto" }}>
@@ -231,11 +231,27 @@ function deviceLabel(ua: string | null): string {
   return `${os} · ${browser}`;
 }
 
+interface InviteStatus {
+  open: boolean;
+  token?: string | null;
+  openedAt: string | null;
+}
+
+/** Viewers: the QR code they scan to join (administrators open, renew and close it), and who joined with their devices. */
 function Viewers({ eventId, onError }: { eventId: string; onError: (m: string) => void }) {
   const [viewers, setViewers] = useState<ViewerRow[] | null>(null);
+  const [invite, setInvite] = useState<InviteStatus | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
   const load = useCallback(async () => {
     try {
-      setViewers((await api<{ viewers: ViewerRow[] }>(`/api/events/${eventId}/viewers`)).viewers);
+      const [i, v] = await Promise.all([
+        api<{ invite: InviteStatus }>(`/api/events/${eventId}/viewers/invite`),
+        api<{ viewers: ViewerRow[] }>(`/api/events/${eventId}/viewers`),
+      ]);
+      setInvite(i.invite);
+      setViewers(v.viewers);
     } catch (err) {
       onError(errorMessage(err));
     }
@@ -243,6 +259,30 @@ function Viewers({ eventId, onError }: { eventId: string; onError: (m: string) =
   useEffect(() => {
     void load();
   }, [load]);
+
+  const link = invite?.token ? `${window.location.origin}/v/${invite.token}` : null;
+  useEffect(() => {
+    if (!link) return setQr(null);
+    let live = true;
+    void import("qrcode").then((QR) =>
+      QR.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M", color: { dark: "#03140f", light: "#ffffff" } }).then((s) => live && setQr(s)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [link]);
+
+  async function act(method: "POST" | "DELETE", renew = false) {
+    if (renew && !(await confirmDialog({ title: "Make a new QR code?", message: "The current QR code and link stop working. Viewers who already joined keep their access.", confirmLabel: "New Code" }))) return;
+    setBusy(true);
+    try {
+      setInvite((await api<{ invite: InviteStatus }>(`/api/events/${eventId}/viewers/invite`, { method, ...(renew ? { body: { renew: true } } : {}) })).invite);
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function remove(v: ViewerRow) {
     if (!(await confirmDialog({ title: `Remove ${v.name}?`, message: "They lose access to this event and stop getting its notifications (their account stays).", confirmLabel: "Remove", danger: true }))) return;
@@ -255,15 +295,54 @@ function Viewers({ eventId, onError }: { eventId: string; onError: (m: string) =
   }
 
   return (
-    <section className="stack">
-      <h3>Viewers</h3>
-      <p className="muted small">People who joined with the viewer QR code (People tab), and the devices they get this event's notifications on.</p>
+    <section className="stack" data-testid="viewers">
+      <div className="row">
+        <h3 className="grow">Viewers</h3>
+        {invite?.open ? (
+          <button className="btn-sm btn-ghost" disabled={busy} onClick={() => void act("DELETE")}>
+            <X />
+            Close Invite
+          </button>
+        ) : (
+          <button className="btn-sm" disabled={busy || !invite} onClick={() => void act("POST")}>
+            <QrCode />
+            Invite Viewers
+          </button>
+        )}
+      </div>
+      <p className="muted small">
+        Viewers see this event&apos;s program, people and updates, and can post updates. They can&apos;t change anything or control the screens. Below: who joined with the QR
+        code, and the devices they get this event&apos;s notifications on.
+      </p>
+      {invite?.open && link && (
+        <div className="card invite-card">
+          {/* Generated here from the link, by the qrcode library. */}
+          <div className="share-qr" role="img" aria-label="QR code to join as a viewer" dangerouslySetInnerHTML={qr ? { __html: qr } : undefined} data-testid="viewer-qr" />
+          <div className="stack-sm" style={{ minWidth: 0 }}>
+            <strong>Scan to Join as a Viewer</strong>
+            <span className="muted small">Show this code on screen or print it. People scan it with their phone camera, create a viewer account (or sign in) and land on this event.</span>
+            <code className="invite-link" data-testid="viewer-link">
+              {link}
+            </code>
+            <div className="row">
+              <button className="btn-sm" onClick={() => void navigator.clipboard?.writeText(link)}>
+                <Copy />
+                Copy Link
+              </button>
+              <button className="btn-sm" disabled={busy} onClick={() => void act("POST", true)}>
+                <RefreshCw />
+                New Code
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {viewers === null ? (
         <div className="skeleton" style={{ height: 80 }} />
       ) : viewers.length === 0 ? (
         <div className="card empty">
           <UsersRound />
-          <span>No viewers yet. Invite them with the QR code in the People tab.</span>
+          <span>No viewers yet. Use Invite Viewers above and show them the QR code.</span>
         </div>
       ) : (
         <div className="card card-flush" style={{ overflowX: "auto" }}>

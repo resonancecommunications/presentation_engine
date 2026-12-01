@@ -91,7 +91,7 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
         <TopbarActions>
           <button className="btn-primary" onClick={() => inputRef.current?.click()} data-testid="upload-files">
             <Upload />
-            Upload files
+            Upload Files
           </button>
           <input
             ref={inputRef}
@@ -147,7 +147,7 @@ export function FilesPanel({ eventId, files, items, devices, readOnly, onChanged
         <div className="card empty">
           <FilesIcon />
           <strong>No files yet</strong>
-          <span>Upload the presentations, videos and documents for this event with Upload files, or drop them here. Web links are added on the program items.</span>
+          <span>Upload the presentations, videos and documents for this event with Upload Files, or drop them here. Web links are added on the program items.</span>
         </div>
       )}
 
@@ -230,7 +230,7 @@ function FileCard({
 
   async function remove() {
     const used = itemTitles.length ? ` It is used by: ${itemTitles.join(", ")}.` : "";
-    if (!(await confirmDialog({ title: `Delete “${file.displayName}”?`, message: `All its versions are deleted.${used}`, confirmLabel: "Delete file", danger: true }))) return;
+    if (!(await confirmDialog({ title: `Delete “${file.displayName}”?`, message: `All its versions are deleted.${used}`, confirmLabel: "Delete File", danger: true }))) return;
     try {
       await api(`/api/files/${file.id}`, { method: "DELETE" });
       await onChanged();
@@ -295,7 +295,7 @@ function FileCard({
             label={`More actions for ${file.displayName}`}
             items={[
               { label: showVersions ? "Hide versions" : "Version history", icon: <History />, onSelect: () => void toggleVersions() },
-              !readOnly && (isLink ? { label: "Change address", icon: <Link2 />, onSelect: () => void changeUrl() } : { label: "Upload new version", icon: <FilePlus2 />, onSelect: () => versionInput.current?.click() }),
+              !readOnly && (isLink ? { label: "Change Address", icon: <Link2 />, onSelect: () => void changeUrl() } : { label: "Upload New Version", icon: <FilePlus2 />, onSelect: () => versionInput.current?.click() }),
               !readOnly && { label: "Rename", icon: <Pencil />, onSelect: () => void rename() },
               !readOnly && { label: "Delete", icon: <Trash2 />, danger: true, separated: true, onSelect: () => void remove() },
             ]}
